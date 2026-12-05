@@ -5,6 +5,7 @@ import { criarQuartoDarkFantasy } from './quarto.js';
 import { criarMapaMuralha } from './mapa.js';
 import { criarSkin, criarPet } from './skins3d.js';
 import { TRABALHOS, NOMES_CASAS, criarMoradorEstado, desenharCarteiraCanvas } from './economia.js';
+import { criarChat } from './chat.js';
 
 const canvas = document.getElementById('cena');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
@@ -107,6 +108,106 @@ const btnIrTutorial = document.getElementById('btn-ir-tutorial');
 const btnPularTutorial = document.getElementById('btn-pular-tutorial');
 const btnDlgAutoflow = document.getElementById('btn-dlg-autoflow');
 const btnTreinarEl = document.getElementById('btn-treinar');
+
+// ============================================================
+// CHAT RETRÔ PS1 (GLOBAL + CLÃ COM TAGS DE LEVEL E CLASSE)
+// ============================================================
+const boxChat = document.getElementById('box-chat');
+const btnToggleChat = document.getElementById('btn-toggle-chat');
+const btnMinChat = document.getElementById('btn-min-chat');
+const chatTabGlobal = document.getElementById('chat-tab-global');
+const chatTabCla = document.getElementById('chat-tab-cla');
+const chatCanalBadge = document.getElementById('chat-canal-badge');
+const chatListaEl = document.getElementById('chat-lista');
+const chatForm = document.getElementById('chat-form');
+const inpChat = document.getElementById('inp-chat');
+
+let canalChat = 'global';
+let chatAberto = false;
+const chat = criarChat(() => ({
+  ...morador.estado,
+  nivel: nivelPreview ?? morador.estado.nivel,
+}));
+
+function atualizarChatHeader() {
+  const fac = morador.estado.faccao === 'umbra' ? 'umbra' : 'solaris';
+  const nomeCla = fac === 'umbra' ? 'Umbra' : 'Solaris';
+  if (chatTabCla) chatTabCla.textContent = `🛡 ${nomeCla}`;
+  chatTabGlobal?.classList.toggle('ativo', canalChat === 'global');
+  chatTabCla?.classList.toggle('ativo', canalChat === 'cla');
+  if (chatCanalBadge) {
+    chatCanalBadge.textContent = canalChat === 'cla' ? nomeCla.toUpperCase() : 'TODOS';
+    chatCanalBadge.className = `chat-badge ${canalChat === 'cla' ? fac : ''}`;
+  }
+  if (inpChat) {
+    inpChat.placeholder = canalChat === 'cla'
+      ? `Falar no clã ${nomeCla}...`
+      : 'Falar com todos...';
+  }
+}
+
+function renderizarChat() {
+  atualizarChatHeader();
+  if (!chatListaEl) return;
+  chatListaEl.textContent = '';
+  const msgs = chat.listar(canalChat, morador.estado.faccao);
+  for (const m of msgs) {
+    const row = document.createElement('div');
+    row.className = 'chat-msg';
+
+    const tagNv = document.createElement('span');
+    tagNv.className = 'tag-nv' + (m.nivel >= 10 ? ' elite' : '');
+    tagNv.textContent = `NV.${m.nivel}`;
+
+    const isGue = m.classe === 'guerreiro';
+    const tagCls = document.createElement('span');
+    tagCls.className = `tag-cls ${isGue ? 'guerreiro' : 'mago'}`;
+    tagCls.textContent = isGue ? '⚔ GUE' : '✨ MAG';
+
+    const arr = document.createElement('span');
+    arr.className = `chat-arr ${m.faccao === 'umbra' ? 'umbra' : 'solaris'}`;
+    arr.textContent = `${m.arroba}:`;
+
+    const txt = document.createElement('span');
+    txt.className = 'chat-txt';
+    txt.textContent = m.texto;
+
+    row.append(tagNv, tagCls, arr, txt);
+    chatListaEl.appendChild(row);
+  }
+  chatListaEl.scrollTop = chatListaEl.scrollHeight;
+}
+
+function setChatAberto(aberto) {
+  chatAberto = !!aberto;
+  boxChat?.classList.toggle('aberto', chatAberto);
+  btnToggleChat?.classList.toggle('ativo', chatAberto);
+  if (chatAberto) renderizarChat();
+}
+
+btnToggleChat?.addEventListener('click', () => setChatAberto(!chatAberto));
+btnMinChat?.addEventListener('click', () => setChatAberto(false));
+[chatTabGlobal, chatTabCla].forEach((b) => {
+  b?.addEventListener('click', () => {
+    canalChat = b.dataset.chatCanal === 'cla' ? 'cla' : 'global';
+    renderizarChat();
+  });
+});
+chatForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const texto = inpChat?.value || '';
+  const enviada = chat.enviar(canalChat, texto);
+  if (enviada && inpChat) {
+    inpChat.value = '';
+    renderizarChat();
+  }
+});
+chat.onNovaMensagem((msg) => {
+  if (!chatAberto) return;
+  if (msg.canal === canalChat && (canalChat === 'global' || msg.faccao === morador.estado.faccao)) {
+    renderizarChat();
+  }
+});
 
 // ============================================================
 // RÓTULOS HTML 2D PROJETADOS DO 3D (100% NÍTIDOS EM QUALQUER ZOOM!)
@@ -579,6 +680,7 @@ function atualizarHudGeral() {
       lista.appendChild(b);
     }
   }
+  renderizarChat();
 }
 
 // ============================================================
@@ -1078,10 +1180,12 @@ document.getElementById('demo-guerra')?.addEventListener('click', () => {
 document.getElementById('demo-nv1')?.addEventListener('click', () => {
   nivelPreview = 1;
   atualizarAvatar3D();
+  renderizarChat();
 });
 document.getElementById('demo-nv10')?.addEventListener('click', () => {
   nivelPreview = 10;
   atualizarAvatar3D();
+  renderizarChat();
 });
 document.getElementById('demo-sol')?.addEventListener('click', () => {
   morador.estado.faccao = 'solaris';
