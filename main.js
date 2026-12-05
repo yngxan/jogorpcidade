@@ -52,6 +52,7 @@ const morador = criarMoradorEstado('@yngxan');
 let tela = 'mapa'; // ABRE NO MAPA DE DIA!
 let painelAberto = true;
 let nivelPreview = null; // null = usa nível real do morador
+let skinPreviewTemp = null; // preview temporário (ex: 'prefeito') sem salvar no localStorage
 let camYaw = 0.0;
 let camPitch = 0.50;
 let camDist = 26.0;
@@ -102,7 +103,10 @@ const dlgTexto = document.getElementById('dlg-texto');
 const bannerTutorial = document.getElementById('banner-tutorial');
 const tutPassoEl = document.getElementById('tut-passo');
 const tutTextoEl = document.getElementById('tut-texto');
+const btnIrTutorial = document.getElementById('btn-ir-tutorial');
 const btnPularTutorial = document.getElementById('btn-pular-tutorial');
+const btnDlgAutoflow = document.getElementById('btn-dlg-autoflow');
+const btnTreinarEl = document.getElementById('btn-treinar');
 
 // ============================================================
 // RÓTULOS HTML 2D PROJETADOS DO 3D (100% NÍTIDOS EM QUALQUER ZOOM!)
@@ -131,7 +135,7 @@ function atualizarRotulosHTML() {
       rotulos3dEl.appendChild(el);
       domRotulos.set(m.id, el);
     }
-    if (!m.ativo) {
+    if (!m.ativo || (m.estilo === 'vaga' && camDist > 26)) {
       el.style.display = 'none';
       continue;
     }
@@ -179,12 +183,23 @@ function falarTextoPrefeito(texto) {
   }, 22);
 }
 
+function abrirOverlayMapa(qual) {
+  if (qual !== 'lote') cardLote?.classList.remove('aberto');
+  if (qual !== 'prefeito') fecharDialogoPrefeito();
+  if (qual !== 'demo') gavetaDemo?.classList.remove('aberto');
+
+  if (qual === 'lote') cardLote?.classList.add('aberto');
+  else if (qual === 'prefeito') dialogoPrefeito?.classList.add('aberto');
+  else if (qual === 'demo') gavetaDemo?.classList.add('aberto');
+}
+
 function abrirDialogoPrefeito(tema = 'saudacao') {
-  cardLote?.classList.remove('aberto');
+  abrirOverlayMapa('prefeito');
   const e = mapa.estado;
   const isNeutro = e.prefeito === 'neutro';
   const claPref = e.prefeito === 'solaris' ? 'Cidade Solaris' : 'Cidade Umbra';
   const falas = {
+    autoflow: `Salve, ${morador.estado.arroba}! Todo domingo a Muralha cai. Construa tua casa, treine pro teu clã e vença a Guerra!`,
     saudacao: isNeutro
       ? `Salve, ${morador.estado.arroba}! Ainda ninguém domina a Prefeitura! Ela está branca esperando o vencedor da 1ª Guerra de Domingo!`
       : `Salve, ${morador.estado.arroba}! Eu sou o Prefeito da Muralha. Hoje quem manda aqui é ${claPref}. Quer saber das leis, da Guerra ou da tua casa?`,
@@ -196,14 +211,17 @@ function abrirDialogoPrefeito(tema = 'saudacao') {
     setSeguirBoneco(false);
     vooAlvo = { x: 0, y: 2.0, z: 3.85, dist: 11.5, pitch: 0.34 };
   }
-  dialogoPrefeito?.classList.add('aberto');
-  falarTextoPrefeito(falas[tema] || falas.saudacao);
-  if (tutorialPasso === 1) aplicarPassoTutorial(2);
+  if (btnDlgAutoflow) {
+    btnDlgAutoflow.style.display = tutorialPasso === 1 ? 'block' : 'none';
+  }
+  const textoFala = (tutorialPasso === 1 && tema === 'saudacao') ? falas.autoflow : (falas[tema] || falas.saudacao);
+  falarTextoPrefeito(textoFala);
 }
 
 function fecharDialogoPrefeito() {
   if (timerFala) clearInterval(timerFala);
   dialogoPrefeito?.classList.remove('aberto');
+  if (btnDlgAutoflow) btnDlgAutoflow.style.display = 'none';
   mapa.setPrefeitoFalando(false);
   if (skinEspecialObj && skinEspecialObj.setFalando) skinEspecialObj.setFalando(false);
 }
@@ -213,67 +231,136 @@ function toastEco(msg) {
   if (el) el.textContent = msg;
 }
 
+function abrirAbaPainel(tab) {
+  document.querySelectorAll('[data-ptab]').forEach((x) => x.classList.toggle('ativo', x.dataset.ptab === tab));
+  const tabAv = document.getElementById('tab-avatar');
+  const tabRot = document.getElementById('tab-rotina');
+  const tabLoj = document.getElementById('tab-loja');
+  if (tabAv) tabAv.style.display = tab === 'avatar' ? 'block' : 'none';
+  if (tabRot) tabRot.style.display = tab === 'rotina' ? 'block' : 'none';
+  if (tabLoj) tabLoj.style.display = tab === 'loja' ? 'block' : 'none';
+}
+
 // ============================================================
-// TUTORIAL GUIADO NA 1ª VISITA (4 PASSOS + BEACON BRILHANTE)
+// AUTO-FLOW CINEMÁTICO EM 3 ETAPAS (BEACON + CÂMERA + FOCO)
 // ============================================================
 const TUTORIAL_KEY = 'reinos_tutorial_ok';
-let tutorialPasso = 0; // 0 = inativo, 1..4 = passos, 5 = finalizado
+let tutorialPasso = 0; // 0 = inativo, 1..3 = etapas, 4 = concluído
+let tutorialCasaConstruida = false;
 let timerFimTutorial = null;
+let tutorialTimerConstrucao = null;
 
-function aplicarPassoTutorial(passo) {
+function acharVagaLivreTutorial() {
+  return mapa.lotes.find((l) => l.faccao === morador.estado.faccao && !l.ocupado)
+    || mapa.lotes.find((l) => !l.ocupado)
+    || mapa.lotes.find((l) => l.ehJogador);
+}
+
+function focarObjetivoTutorial(autoAbrir = true) {
+  if (tutorialPasso === 1) {
+    if (tela !== 'mapa') abrirTela('mapa');
+    setSeguirBoneco(false);
+    mapa.setBeaconTutorial(0, 3.85, 0xffd258);
+    vooAlvo = { x: 0, y: 2.0, z: 3.85, dist: 11.5, pitch: 0.34 };
+    if (autoAbrir) abrirDialogoPrefeito('autoflow');
+  } else if (tutorialPasso === 2) {
+    if (tela !== 'mapa') abrirTela('mapa');
+    setSeguirBoneco(false);
+    if (!tutorialCasaConstruida) {
+      const vaga = acharVagaLivreTutorial();
+      if (vaga) {
+        mapa.setBeaconTutorial(vaga.x, vaga.z, 0x38e8ff);
+        vooAlvo = { x: vaga.x, y: 1.0, z: vaga.z, dist: 12.5, pitch: 0.46 };
+        if (autoAbrir) mostrarCardLote(vaga);
+      }
+    } else {
+      const casa = mapa.lotes.find((l) => l.ehJogador);
+      if (casa) {
+        mapa.setBeaconTutorial(casa.x, casa.z, 0xffd258);
+        vooAlvo = { x: casa.x, y: 1.0, z: casa.z, dist: 12.5, pitch: 0.46 };
+        if (autoAbrir) mostrarCardLote(casa);
+      }
+    }
+  } else if (tutorialPasso === 3) {
+    if (tela !== 'quarto') abrirTela('quarto');
+    painelAberto = true;
+    painelLateral?.classList.add('aberto');
+    document.getElementById('btn-toggle-painel')?.classList.add('ativo');
+    abrirAbaPainel('rotina');
+    btnTreinarEl?.classList.add('pulsa-ouro');
+  }
+}
+
+function aplicarPassoTutorial(passo, { autoAbrir = false } = {}) {
   if (timerFimTutorial) {
     clearTimeout(timerFimTutorial);
     timerFimTutorial = null;
   }
+  if (tutorialTimerConstrucao) {
+    clearTimeout(tutorialTimerConstrucao);
+    tutorialTimerConstrucao = null;
+  }
   tutorialPasso = passo;
   if (passo <= 0) {
+    tutorialCasaConstruida = false;
     bannerTutorial?.classList.remove('aberto');
+    btnTreinarEl?.classList.remove('pulsa-ouro');
+    if (btnDlgAutoflow) btnDlgAutoflow.style.display = 'none';
     mapa.setBeaconTutorial(null);
     return;
   }
 
   bannerTutorial?.classList.add('aberto');
+  if (btnIrTutorial) btnIrTutorial.style.display = 'inline-block';
   if (btnPularTutorial) btnPularTutorial.style.display = 'inline-block';
 
   if (passo === 1) {
-    if (tutPassoEl) tutPassoEl.textContent = '1/4';
-    if (tutTextoEl) tutTextoEl.textContent = '1/4 · Clique no @prefeito (ou em 💬 Prefeito) para ouvir as regras';
+    tutorialCasaConstruida = false;
+    btnTreinarEl?.classList.remove('pulsa-ouro');
+    if (tutPassoEl) tutPassoEl.textContent = '1/3';
+    if (tutTextoEl) tutTextoEl.textContent = '1/3 · Prefeito chamando! Clique em "1. Ir pro meu Terreno →"';
     if (tela === 'mapa') mapa.setBeaconTutorial(0, 3.85, 0xffd258);
     else mapa.setBeaconTutorial(null);
+    if (autoAbrir) focarObjetivoTutorial(true);
   } else if (passo === 2) {
-    if (tutPassoEl) tutPassoEl.textContent = '2/4';
-    if (tutTextoEl) tutTextoEl.textContent = '2/4 · Clique na Vaguinha marcada pelo feixe azul para escolher seu terreno!';
-    const vaga = mapa.lotes.find((l) => l.faccao === morador.estado.faccao && !l.ocupado)
-      || mapa.lotes.find((l) => !l.ocupado)
-      || mapa.lotes.find((l) => l.ehJogador);
-    if (tela === 'mapa' && vaga) mapa.setBeaconTutorial(vaga.x, vaga.z, 0x38e8ff);
-    else mapa.setBeaconTutorial(null);
+    btnTreinarEl?.classList.remove('pulsa-ouro');
+    if (tutPassoEl) tutPassoEl.textContent = '2/3';
+    if (tutTextoEl) {
+      tutTextoEl.textContent = tutorialCasaConstruida
+        ? '2/3 · Casa pronta! Clique em "🚪 Entrar na Minha Casa →"'
+        : '2/3 · Clique em "🔨 Construir Minha Casa aqui" na vaguinha marcada!';
+    }
+    if (autoAbrir) focarObjetivoTutorial(true);
+    else {
+      const alvo = tutorialCasaConstruida
+        ? mapa.lotes.find((l) => l.ehJogador)
+        : acharVagaLivreTutorial();
+      if (tela === 'mapa' && alvo) mapa.setBeaconTutorial(alvo.x, alvo.z, tutorialCasaConstruida ? 0xffd258 : 0x38e8ff);
+      else mapa.setBeaconTutorial(null);
+    }
   } else if (passo === 3) {
-    if (tutPassoEl) tutPassoEl.textContent = '3/4';
-    if (tutTextoEl) tutTextoEl.textContent = '3/4 · Clique em 🚪 Entrar na Minha Casa para customizar seu boneco!';
-    const casa = mapa.lotes.find((l) => l.ehJogador);
-    if (tela === 'mapa' && casa) mapa.setBeaconTutorial(casa.x, casa.z, 0xffd258);
-    else mapa.setBeaconTutorial(null);
-  } else if (passo === 4) {
-    if (tutPassoEl) tutPassoEl.textContent = '4/4';
-    if (tutTextoEl) tutTextoEl.textContent = '4/4 · Abra a aba Rotina e clique em Treinar ou Trabalhar para ganhar seu 1º bônus!';
+    if (tutPassoEl) tutPassoEl.textContent = '3/3';
+    if (tutTextoEl) tutTextoEl.textContent = '3/3 · Clique em Treinar na Escola (ou Trabalhar) pra ganhar +25 Ouro!';
     mapa.setBeaconTutorial(null);
+    if (autoAbrir) focarObjetivoTutorial(true);
   }
 }
 
 function concluirTutorial() {
-  if (tutorialPasso !== 4) return;
-  tutorialPasso = 5;
+  if (tutorialPasso !== 3) return;
+  tutorialPasso = 4;
+  btnTreinarEl?.classList.remove('pulsa-ouro');
   try { localStorage.setItem(TUTORIAL_KEY, '1'); } catch (_) {}
   morador.ganharOuro(25);
   atualizarHudGeral();
-  toastEco('🎉 Tutorial concluído! (+25 Ouro)');
+  toastEco('🎉 Pronto! Você já tá na Guerra de Domingo (+25 Ouro)');
   mapa.setBeaconTutorial(null);
   if (tutPassoEl) tutPassoEl.textContent = '✔';
-  if (tutTextoEl) tutTextoEl.textContent = '🎉 Tutorial concluído! (+25 Ouro)';
+  if (tutTextoEl) tutTextoEl.textContent = '🎉 Pronto! Você já tá na Guerra de Domingo (+25 Ouro)';
+  if (btnIrTutorial) btnIrTutorial.style.display = 'none';
   if (btnPularTutorial) btnPularTutorial.style.display = 'none';
   bannerTutorial?.classList.add('aberto');
-  timerFimTutorial = setTimeout(() => aplicarPassoTutorial(0), 3000);
+  timerFimTutorial = setTimeout(() => aplicarPassoTutorial(0), 3500);
 }
 
 function pularTutorial() {
@@ -281,22 +368,20 @@ function pularTutorial() {
   aplicarPassoTutorial(0);
 }
 
-function iniciarTutorialSePrimeiraVisita() {
+function iniciarTutorialSePrimeiraVisita({ autoAbrir = true } = {}) {
   try {
     if (localStorage.getItem(TUTORIAL_KEY)) return false;
   } catch (_) {}
-  if (tutorialPasso === 0) aplicarPassoTutorial(1);
+  if (tutorialPasso === 0) aplicarPassoTutorial(1, { autoAbrir });
   return tutorialPasso === 1;
 }
 
 function reiniciarTutorial() {
   try { localStorage.removeItem(TUTORIAL_KEY); } catch (_) {}
-  gavetaDemo?.classList.remove('aberto');
-  cardLote?.classList.remove('aberto');
-  fecharDialogoPrefeito();
+  abrirOverlayMapa(null);
+  tutorialCasaConstruida = false;
   if (tela !== 'mapa') abrirTela('mapa');
-  aplicarPassoTutorial(1);
-  vooAlvo = { x: 0, y: 1.5, z: 3.85, dist: 19.0, pitch: 0.46 };
+  aplicarPassoTutorial(1, { autoAbrir: true });
 }
 
 // ============================================================
@@ -306,6 +391,7 @@ function atualizarAvatar3D() {
   const e = morador.estado;
   const av = e.avatar;
   const nv = nivelPreview ?? (e.nivel >= 10 ? 10 : 1);
+  const skinAtiva = skinPreviewTemp || av.skin;
 
   // Remove skin especial anterior se mudou
   if (skinEspecialObj) {
@@ -319,15 +405,15 @@ function atualizarAvatar3D() {
 
   quarto.setFaccao(e.faccao);
 
-  const usaSkinEspecial = av.skin && av.skin !== 'normal';
+  const usaSkinEspecial = skinAtiva && skinAtiva !== 'normal';
 
   if (usaSkinEspecial) {
     guerreiro.root.visible = false;
     mago.root.visible = false;
-    skinEspecialObj = criarSkin(av.skin, { faccao: e.faccao });
+    skinEspecialObj = criarSkin(skinAtiva, { faccao: e.faccao });
     if (skinEspecialObj) {
       skinEspecialObj.root.position.set(0, 0, 0.25);
-      if (av.skin === 'esqueleto' && skinEspecialObj.setChapeu) {
+      if (skinAtiva === 'esqueleto' && skinEspecialObj.setChapeu) {
         skinEspecialObj.setChapeu(e.classe === 'mago' ? 'mago' : 'guerreiro');
       }
       grupoQuarto.add(skinEspecialObj.root);
@@ -491,8 +577,8 @@ function mostrarCardLote(lote) {
     sub.textContent = `${claNome} · Bairro #${morador.estado.bairro} · ${casaNome}`;
 
     const bEntrar = document.createElement('button');
-    bEntrar.className = 'ouro';
-    bEntrar.textContent = '🚪 Entrar na Minha Casa';
+    bEntrar.className = tutorialPasso === 2 ? 'ouro pulsa-ouro' : 'ouro';
+    bEntrar.textContent = tutorialPasso === 2 ? '🚪 Entrar na Minha Casa →' : '🚪 Entrar na Minha Casa';
     bEntrar.addEventListener('click', () => abrirTela('quarto'));
 
     const bCart = document.createElement('button');
@@ -501,7 +587,7 @@ function mostrarCardLote(lote) {
 
     const bFechar = document.createElement('button');
     bFechar.textContent = 'Fechar';
-    bFechar.addEventListener('click', () => cardLote.classList.remove('aberto'));
+    bFechar.addEventListener('click', () => abrirOverlayMapa(null));
 
     btns.append(bEntrar, bCart, bFechar);
   } else if (!lote.ocupado) {
@@ -510,50 +596,62 @@ function mostrarCardLote(lote) {
 
     if (lote.faccao === morador.estado.faccao) {
       const bMover = document.createElement('button');
-      bMover.className = 'acao';
-      bMover.textContent = '🔨 Construir / Mover Minha Casa pra cá';
+      bMover.className = tutorialPasso === 2 ? 'acao pulsa-ouro' : 'acao';
+      bMover.textContent = tutorialPasso === 2 ? '🔨 Construir Minha Casa aqui' : '🔨 Construir / Mover Minha Casa pra cá';
       bMover.addEventListener('click', () => {
         setSeguirBoneco(false);
         morador.setLoteLocal(lote.loteLocal);
         const res = mapa.focarJogador(morador.estado.arroba, morador.estado.faccao, lote.loteLocal, morador.estado.nivelCasa, true);
+        sincronizarBonecoMapa();
+        atualizarHudGeral();
         if (res) {
           vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 12.5, pitch: 0.48 };
-          mostrarCardLote(res.lote);
+          if (tutorialPasso === 2) {
+            tutorialCasaConstruida = true;
+            if (tutTextoEl) tutTextoEl.textContent = '2/3 · Casa subindo! Clique em "🚪 Entrar na Minha Casa →"';
+            mapa.setBeaconTutorial(res.x, res.z, 0xffd258);
+            abrirOverlayMapa(null);
+            if (tutorialTimerConstrucao) clearTimeout(tutorialTimerConstrucao);
+            tutorialTimerConstrucao = setTimeout(() => {
+              tutorialTimerConstrucao = null;
+              if (tutorialPasso === 2 && tela === 'mapa') mostrarCardLote(res.lote);
+            }, 850);
+          } else {
+            mostrarCardLote(res.lote);
+          }
         }
-        sincronizarBonecoMapa();
-        if (tutorialPasso === 2) aplicarPassoTutorial(3);
-        atualizarHudGeral();
       });
       btns.appendChild(bMover);
     }
     const bFechar = document.createElement('button');
     bFechar.textContent = 'Fechar';
-    bFechar.addEventListener('click', () => cardLote.classList.remove('aberto'));
+    bFechar.addEventListener('click', () => abrirOverlayMapa(null));
     btns.appendChild(bFechar);
   } else {
     tit.textContent = `${lote.dono} · Lote #${lote.loteLocal + 1}`;
     sub.textContent = `Vizinho em ${claNome} · ${NOMES_CASAS[Math.min(2, (lote.nivelCasa || 1) - 1)]}`;
     const bFechar = document.createElement('button');
     bFechar.textContent = 'Fechar';
-    bFechar.addEventListener('click', () => cardLote.classList.remove('aberto'));
+    bFechar.addEventListener('click', () => abrirOverlayMapa(null));
     btns.appendChild(bFechar);
   }
 
-  cardLote.classList.add('aberto');
+  abrirOverlayMapa('lote');
 }
 
 function abrirTela(novaTela) {
   tela = novaTela;
   vooAlvo = null;
+  abrirOverlayMapa(null);
   mapa.grupo.visible = tela === 'mapa';
   grupoQuarto.visible = tela === 'quarto';
   if (barraMapa) barraMapa.style.display = tela === 'mapa' ? 'flex' : 'none';
   if (barraQuarto) barraQuarto.style.display = tela === 'quarto' ? 'flex' : 'none';
-  if (painelLateral) painelLateral.classList.toggle('aberto', tela === 'quarto' && painelAberto);
-  if (tela === 'quarto') cardLote?.classList.remove('aberto');
 
   const dica = document.getElementById('dica-controle');
   if (tela === 'mapa') {
+    skinPreviewTemp = null;
+    if (painelLateral) painelLateral.classList.remove('aberto');
     setSeguirBoneco(false);
     mapa.setFaseRotina(mapa.estado.faseRotina, cena);
     // Sincroniza casa e boneco atual (caso tenha evoluído ou customizado no Quarto!)
@@ -567,9 +665,15 @@ function abrirTela(novaTela) {
       camYaw = 0;
     }
     if (dica) dica.textContent = 'WASD / Setas ou Botão Direito: mover mapa · Botão Esquerdo: girar · Scroll: zoom · Clique em vagas/casas';
-    if (tutorialPasso >= 1 && tutorialPasso <= 3) aplicarPassoTutorial(tutorialPasso);
+    if (tutorialPasso >= 1 && tutorialPasso <= 2) aplicarPassoTutorial(tutorialPasso);
   } else {
     setSeguirBoneco(false);
+    if (tutorialPasso === 2 || tutorialPasso === 3) {
+      painelAberto = true;
+      document.getElementById('btn-toggle-painel')?.classList.add('ativo');
+      abrirAbaPainel('rotina');
+    }
+    if (painelLateral) painelLateral.classList.toggle('aberto', painelAberto);
     cena.background.setHex(0x0c0a16);
     cena.fog.color.setHex(0x100c1e);
     cena.fog.near = 6.5;
@@ -580,8 +684,12 @@ function abrirTela(novaTela) {
     atualizarAvatar3D();
     sincronizarBotoesAvatar();
     if (dica) dica.textContent = 'WASD / Setas para andar · Arraste para girar · Espaço: ação';
-    if (tutorialPasso === 3) aplicarPassoTutorial(4);
-    else mapa.setBeaconTutorial(null);
+    if (tutorialPasso === 2 || tutorialPasso === 3) {
+      aplicarPassoTutorial(3);
+      btnTreinarEl?.classList.add('pulsa-ouro');
+    } else {
+      mapa.setBeaconTutorial(null);
+    }
   }
   atualizarHudGeral();
 }
@@ -589,33 +697,40 @@ function abrirTela(novaTela) {
 function entrarComArroba(arrobaRaw) {
   morador.carregar(arrobaRaw || '@yngxan');
   nivelPreview = null;
+  skinPreviewTemp = null;
   modalEntrada?.classList.remove('aberto');
   if (tela !== 'mapa') abrirTela('mapa');
+
+  let primeiraVisita = false;
+  try {
+    primeiraVisita = !localStorage.getItem(TUTORIAL_KEY);
+  } catch (_) {}
 
   const res = mapa.focarJogador(
     morador.estado.arroba,
     morador.estado.faccao,
     morador.estado.loteLocal,
     morador.estado.nivelCasa,
-    true
+    !primeiraVisita
   );
-  if (res) {
-    vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 12.5, pitch: 0.46 };
-    mostrarCardLote(res.lote);
-  }
   atualizarAvatar3D();
   sincronizarBotoesAvatar();
   atualizarHudGeral();
-  if (iniciarTutorialSePrimeiraVisita()) {
-    cardLote?.classList.remove('aberto');
-    vooAlvo = { x: 0, y: 1.5, z: 3.85, dist: 19.0, pitch: 0.46 };
+
+  if (primeiraVisita) {
+    aplicarPassoTutorial(1, { autoAbrir: true });
+  } else if (res) {
+    vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 12.5, pitch: 0.46 };
+    mostrarCardLote(res.lote);
   }
 }
 
 // ============================================================
 // EVENTOS DE UI
 // ============================================================
+btnIrTutorial?.addEventListener('click', () => focarObjetivoTutorial(true));
 btnPularTutorial?.addEventListener('click', pularTutorial);
+btnDlgAutoflow?.addEventListener('click', () => aplicarPassoTutorial(2, { autoAbrir: true }));
 const inpEntrada = document.getElementById('inp-entrada');
 document.getElementById('btn-entrar-jogo')?.addEventListener('click', () => entrarComArroba(inpEntrada?.value));
 inpEntrada?.addEventListener('keydown', (e) => { if (e.key === 'Enter') entrarComArroba(inpEntrada.value); });
@@ -623,7 +738,7 @@ document.getElementById('btn-explorar-mapa')?.addEventListener('click', () => {
   modalEntrada?.classList.remove('aberto');
   mapa.focarJogador(morador.estado.arroba, morador.estado.faccao, morador.estado.loteLocal, morador.estado.nivelCasa, false);
   sincronizarBonecoMapa();
-  if (iniciarTutorialSePrimeiraVisita()) {
+  if (iniciarTutorialSePrimeiraVisita({ autoAbrir: false })) {
     setSeguirBoneco(false);
     vooAlvo = { x: 0, y: 1.5, z: 3.85, dist: 19.0, pitch: 0.46 };
   }
@@ -636,28 +751,27 @@ document.getElementById('btn-ir-minha-casa')?.addEventListener('click', () => {
     vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 12.0, pitch: 0.45 };
     mostrarCardLote(res.lote);
   }
-  if (tutorialPasso === 2) aplicarPassoTutorial(3);
 });
 
 btnSeguirBoneco?.addEventListener('click', () => {
   if (tela !== 'mapa') return;
-  cardLote?.classList.remove('aberto');
-  fecharDialogoPrefeito();
+  abrirOverlayMapa(null);
   setSeguirBoneco(!seguindoBoneco);
 });
 
 document.getElementById('btn-trocar-arroba')?.addEventListener('click', () => {
+  abrirOverlayMapa(null);
   if (inpEntrada) inpEntrada.value = morador.estado.arroba;
   modalEntrada?.classList.add('aberto');
 });
 
 document.getElementById('btn-falar-prefeito')?.addEventListener('click', () => abrirDialogoPrefeito('saudacao'));
-document.getElementById('btn-fechar-dlg')?.addEventListener('click', fecharDialogoPrefeito);
+document.getElementById('btn-fechar-dlg')?.addEventListener('click', () => abrirOverlayMapa(null));
 document.querySelectorAll('[data-dlg]').forEach((b) => {
   b.addEventListener('click', () => {
     const t = b.dataset.dlg;
     if (t === 'quarto') {
-      morador.setAvatar({ skin: 'prefeito' });
+      skinPreviewTemp = 'prefeito';
       abrirTela('quarto');
       abrirDialogoPrefeito('saudacao');
     } else {
@@ -681,18 +795,13 @@ document.getElementById('btn-acao')?.addEventListener('click', () => {
 
 // Abas do painel lateral (Avatar | Rotina | Loja)
 document.querySelectorAll('[data-ptab]').forEach((b) => {
-  b.addEventListener('click', () => {
-    const t = b.dataset.ptab;
-    document.querySelectorAll('[data-ptab]').forEach((x) => x.classList.toggle('ativo', x.dataset.ptab === t));
-    document.getElementById('tab-avatar').style.display = t === 'avatar' ? 'block' : 'none';
-    document.getElementById('tab-rotina').style.display = t === 'rotina' ? 'block' : 'none';
-    document.getElementById('tab-loja').style.display = t === 'loja' ? 'block' : 'none';
-  });
+  b.addEventListener('click', () => abrirAbaPainel(b.dataset.ptab));
 });
 
 // Classe (Guerreiro / Mago)
 document.querySelectorAll('#grid-classe button').forEach((b) => {
   b.addEventListener('click', () => {
+    skinPreviewTemp = null;
     morador.estado.classe = b.dataset.classe;
     morador.salvar();
     sincronizarBotoesAvatar();
@@ -707,6 +816,7 @@ function ligarSwatches(id, chave) {
   if (!el) return;
   el.querySelectorAll('.sw').forEach((btn) => {
     btn.addEventListener('click', () => {
+      skinPreviewTemp = null;
       morador.setAvatar({ [chave]: Number(btn.dataset.val) });
       sincronizarBotoesAvatar();
       atualizarAvatar3D();
@@ -721,6 +831,7 @@ document.querySelectorAll('.c-grid[data-grupo]').forEach((grid) => {
   const chave = grid.dataset.grupo;
   grid.querySelectorAll('button').forEach((btn) => {
     btn.addEventListener('click', () => {
+      skinPreviewTemp = null;
       const patch = { [chave]: btn.dataset.val };
       // Ao escolher Feminino, tira a barba automaticamente pra ficar limpo de primeira
       if (chave === 'sexo' && btn.dataset.val === 'F') patch.barbaEstilo = 'nenhuma';
@@ -733,6 +844,7 @@ document.querySelectorAll('.c-grid[data-grupo]').forEach((grid) => {
 });
 
 document.getElementById('btn-aleatorio')?.addEventListener('click', () => {
+  skinPreviewTemp = null;
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
   morador.setAvatar({
     skin: 'normal',
@@ -836,10 +948,13 @@ document.getElementById('btn-baixar-carteira')?.addEventListener('click', () => 
 });
 
 // Gaveta ⚙ Demo (fechada por padrão — só pra testes e gravação de Reels!)
-const toggleDemo = () => gavetaDemo?.classList.toggle('aberto');
+const toggleDemo = () => {
+  if (gavetaDemo?.classList.contains('aberto')) abrirOverlayMapa(null);
+  else abrirOverlayMapa('demo');
+};
 document.getElementById('btn-demo-mapa')?.addEventListener('click', toggleDemo);
 document.getElementById('btn-demo-quarto')?.addEventListener('click', toggleDemo);
-document.getElementById('btn-fechar-demo')?.addEventListener('click', () => gavetaDemo?.classList.remove('aberto'));
+document.getElementById('btn-fechar-demo')?.addEventListener('click', () => abrirOverlayMapa(null));
 
 document.querySelectorAll('[data-fase]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -859,7 +974,7 @@ document.getElementById('demo-imp-mais')?.addEventListener('click', () => {
 document.getElementById('demo-guerra')?.addEventListener('click', () => {
   if (tela !== 'mapa') abrirTela('mapa');
   setSeguirBoneco(false);
-  cardLote?.classList.remove('aberto');
+  abrirOverlayMapa(null);
   vooAlvo = { x: 0, y: 1.4, z: 0, dist: 23.0, pitch: 0.50 };
   mapa.iniciarGuerra(() => atualizarHudGeral());
   atualizarHudGeral();
@@ -880,7 +995,7 @@ document.getElementById('demo-sol')?.addEventListener('click', () => {
     const res = mapa.focarJogador(morador.estado.arroba, 'solaris', morador.estado.loteLocal, morador.estado.nivelCasa, true);
     if (res) vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 14.0, pitch: 0.48 };
   }
-  if (tutorialPasso === 2 || tutorialPasso === 3) aplicarPassoTutorial(tutorialPasso);
+  if (tutorialPasso === 2) aplicarPassoTutorial(2);
   atualizarHudGeral();
 });
 document.getElementById('demo-umb')?.addEventListener('click', () => {
@@ -891,17 +1006,17 @@ document.getElementById('demo-umb')?.addEventListener('click', () => {
     const res = mapa.focarJogador(morador.estado.arroba, 'umbra', morador.estado.loteLocal, morador.estado.nivelCasa, true);
     if (res) vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 14.0, pitch: 0.48 };
   }
-  if (tutorialPasso === 2 || tutorialPasso === 3) aplicarPassoTutorial(tutorialPasso);
+  if (tutorialPasso === 2) aplicarPassoTutorial(2);
   atualizarHudGeral();
 });
 document.getElementById('demo-prefeito')?.addEventListener('click', () => {
-  morador.setAvatar({ skin: 'prefeito' });
+  skinPreviewTemp = 'prefeito';
+  abrirOverlayMapa(null);
   if (tela !== 'quarto') abrirTela('quarto');
   else {
     sincronizarBotoesAvatar();
     atualizarAvatar3D();
   }
-  gavetaDemo?.classList.remove('aberto');
 });
 document.getElementById('demo-reiniciar-tutorial')?.addEventListener('click', reiniciarTutorial);
 
@@ -966,11 +1081,9 @@ canvas.addEventListener('pointerup', (e) => {
     if (hit && hit.tipoClick === 'prefeito') {
       abrirDialogoPrefeito('saudacao');
     } else if (hit && hit.tipoClick === 'lote') {
-      fecharDialogoPrefeito();
       setSeguirBoneco(false);
       vooAlvo = { x: hit.lote.x, y: 1.0, z: hit.lote.z, dist: 14.5, pitch: 0.44 };
       mostrarCardLote(hit.lote);
-      if (tutorialPasso === 2 && hit.lote.ehJogador) aplicarPassoTutorial(3);
     }
   }
 });
@@ -1013,6 +1126,12 @@ atualizarAvatar3D();
 sincronizarBotoesAvatar();
 sincronizarBotoesDemoFase();
 atualizarHudGeral();
+
+const arrobaUrl = new URLSearchParams(location.search).get('arroba')?.trim();
+if (arrobaUrl) {
+  if (inpEntrada) inpEntrada.value = arrobaUrl.startsWith('@') ? arrobaUrl : `@${arrobaUrl}`;
+  entrarComArroba(arrobaUrl);
+}
 
 let ultimaFaseRotina = mapa.estado.faseRotina;
 let ultimo = performance.now();
