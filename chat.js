@@ -106,8 +106,9 @@ function normalizarMsg(raw) {
   };
 }
 
-export function criarChat(getMoradorEstado) {
+export function criarChat(getMoradorEstado, opcoes = {}) {
   const ouvintes = new Set();
+  const enviarRemoto = typeof opcoes?.enviarRemoto === 'function' ? opcoes.enviarRemoto : null;
   let mensagens = [];
 
   function carregar() {
@@ -190,10 +191,53 @@ export function criarChat(getMoradorEstado) {
     });
     if (!msg) return null;
     registrarMensagem(msg);
-    try {
-      bc?.postMessage(msg);
-    } catch (_) {}
+    let enviouWS = false;
+    if (enviarRemoto) {
+      try {
+        enviouWS = !!enviarRemoto(msg);
+      } catch (_) {}
+    }
+    if (!enviouWS) {
+      try {
+        bc?.postMessage(msg);
+      } catch (_) {}
+    }
     return msg;
+  }
+
+  function receberRemoto(raw) {
+    const msg = normalizarMsg(raw);
+    if (!msg) return false;
+    return registrarMensagem(msg);
+  }
+
+  function importarHistorico({ global: globLista, cla: claLista, faccao } = {}) {
+    const novasGlobal = Array.isArray(globLista) ? globLista.map(normalizarMsg).filter(Boolean) : [];
+    const novasCla = Array.isArray(claLista) ? claLista.map(normalizarMsg).filter(Boolean) : [];
+    const fac = faccao === 'umbra' ? 'umbra' : (getMoradorEstado?.()?.faccao === 'umbra' ? 'umbra' : 'solaris');
+
+    let mudou = false;
+    if (novasGlobal.length > 0) {
+      mensagens = mensagens.filter((m) => m.canal !== 'global');
+      mensagens.push(...novasGlobal.slice(-MAX_MSGS));
+      mudou = true;
+    }
+    if (novasCla.length > 0) {
+      mensagens = mensagens.filter((m) => !(m.canal === 'cla' && m.faccao === fac));
+      mensagens.push(...novasCla.slice(-MAX_MSGS));
+      mudou = true;
+    }
+
+    if (mudou) {
+      const vistos = new Set();
+      mensagens = mensagens.filter((m) => {
+        if (vistos.has(m.id)) return false;
+        vistos.add(m.id);
+        return true;
+      }).slice(-MAX_MSGS * 2);
+      salvar();
+    }
+    return mudou;
   }
 
   function onNovaMensagem(cb) {
@@ -205,6 +249,8 @@ export function criarChat(getMoradorEstado) {
   return {
     listar,
     enviar,
+    receberRemoto,
+    importarHistorico,
     onNovaMensagem,
   };
 }

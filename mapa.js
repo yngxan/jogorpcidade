@@ -7,6 +7,7 @@ import * as THREE from './vendor/three.module.min.js';
 import { matPS1, meshPS1 } from './ps1.js';
 import { criarPersonagem } from './personagens.js';
 import { criarPrefeito, criarSkin } from './skins3d.js';
+import { criarEntradaDungeon } from './dungeon3d.js';
 
 const VIZINHOS_SOL = [
   '@lucas_sol', '@bia.forja', '@pedro.mago', '@rafa_knights', '@gabi.ouro', '@diego_br',
@@ -335,6 +336,7 @@ export function criarMapaMuralha(opcoes = {}) {
 
   for (const dir of [-1, 1]) {
     for (let s = 0; s < 16; s++) {
+      if (dir === -1 && s >= 7 && s <= 9) continue; // Vão na borda norte da Muralha pra Entrada da Dungeon
       const z = dir * (6.8 + s * 2.45);
       adicionarBlocoMuralha(0, z, 1.25, 2.9, 2.5, 0, s % 2 === 0 ? matPedra : matPedraEscura);
     }
@@ -347,6 +349,17 @@ export function criarMapaMuralha(opcoes = {}) {
       grupo.add(cMarco);
     }
   }
+
+  // =======================================================
+  // 3b. ENTRADA DA DUNGEON (BORDA CENTRAL/NORTE DA MURALHA)
+  // =======================================================
+  const posDungeon = { x: 0, y: 0, z: -25.8 };
+  const entradaDungeon = criarEntradaDungeon();
+  entradaDungeon.grupo.position.set(posDungeon.x, posDungeon.y, posDungeon.z);
+  entradaDungeon.abrirPortao();
+  grupo.add(entradaDungeon.grupo);
+  alvosClick.push(entradaDungeon.hit);
+  registrarMarcador('dungeon_lich', '⚔ DUNGEON · LICH', new THREE.Vector3(posDungeon.x, 6.4, posDungeon.z), 'dungeon');
 
   const poeiras = [];
   for (let i = 0; i < 18; i++) {
@@ -712,7 +725,8 @@ export function criarMapaMuralha(opcoes = {}) {
   }
 
   function focarJogador(arroba, faccao, loteLocal, nivelCasa = 1, animar = true) {
-    const idxNorm = loteLocal % coordsLotes.length;
+    const total = coordsLotes.length;
+    const idxNorm = ((Math.trunc(Number(loteLocal) || 0) % total) + total) % total;
     if (loteJogadorAtual && loteJogadorAtual.dono === arroba) {
       loteJogadorAtual.ehJogador = false;
       if (loteJogadorAtual.loteLocal !== idxNorm || loteJogadorAtual.faccao !== faccao) {
@@ -815,6 +829,7 @@ export function criarMapaMuralha(opcoes = {}) {
     const x = (r() - 0.5) * 64;
     const z = (r() - 0.5) * 44;
     if (Math.abs(x) < 26.5 && Math.abs(z) < 14.5) continue;
+    if (Math.abs(x) < 6.0 && z < -19.5 && z > -31.5) continue;
     if (Math.abs(x) < 3.2) continue;
     const ehPedra = i % 2 === 0;
     const deco = meshPS1(
@@ -833,6 +848,7 @@ export function criarMapaMuralha(opcoes = {}) {
     const z = (r() - 0.5) * 78;
     if (Math.abs(x) < 28.5 && Math.abs(z) < 16.5) continue;
     if (Math.abs(x) < 38.0 && Math.abs(z - 0.6) < 7.0) continue;
+    if (Math.abs(x) < 6.5 && z < -19.0 && z > -32.0) continue;
     if (Math.abs(x) < 3.2) continue;
 
     const a = new THREE.Group();
@@ -953,15 +969,45 @@ export function criarMapaMuralha(opcoes = {}) {
     marcadorBonecoJogador.pos.set(p.x, 1.95, p.z);
   }
 
+  function criarMeshPersonagemSnap(snap) {
+    const av = snap.avatar || {};
+    const skin = av.skin || snap.skin || 'normal';
+    const usaSkinEspecial = skin && skin !== 'normal';
+    let pers;
+    if (usaSkinEspecial) {
+      pers = criarSkin(skin, { faccao: snap.faccao });
+      if (skin === 'esqueleto' && pers?.setChapeu) {
+        pers.setChapeu(snap.classe === 'mago' ? 'mago' : 'guerreiro');
+      }
+    } else {
+      pers = criarPersonagem(snap.classe === 'guerreiro' ? 'guerreiro' : 'mago');
+      pers.setNivel((snap.nivel || 1) >= 10 ? 10 : 1);
+      pers.setFaccao(snap.faccao === 'umbra' ? 'umbra' : 'solaris');
+      pers.aplicarCustom({
+        sexo: av.sexo || 'M',
+        pele: av.pele ?? 0xd2a486,
+        cabeloEstilo: av.cabeloEstilo || 'curto',
+        barbaEstilo: av.barbaEstilo || 'nenhuma',
+        cabeloCor: av.cabeloCor ?? 0x2d201a,
+        roupaCor: av.roupaCor ?? 0x9e927c,
+        capa: av.capa || 'nenhuma',
+        aura: av.aura || 'nenhuma',
+        pet: 'nenhum',
+      });
+    }
+    pers.root.scale.setScalar(0.68);
+    return pers;
+  }
+
   function sincronizarBonecoJogador(moradorEstado) {
     if (!moradorEstado) return;
     const snap = {
       ...moradorEstado,
       avatar: { ...(moradorEstado.avatar || {}) },
     };
-    const av = snap.avatar;
+    const idxSnap = ((Math.trunc(Number(snap.loteLocal) || 0) % coordsLotes.length) + coordsLotes.length) % coordsLotes.length;
     const lote = loteJogadorAtual
-      || lotes.find((l) => l.faccao === snap.faccao && l.loteLocal === (snap.loteLocal % coordsLotes.length))
+      || lotes.find((l) => l.faccao === snap.faccao && l.loteLocal === idxSnap)
       || lotes.find((l) => l.faccao === snap.faccao);
 
     let posAnterior = null;
@@ -980,31 +1026,7 @@ export function criarMapaMuralha(opcoes = {}) {
       grupo.remove(bonecoJogador.pers.root);
     }
 
-    const usaSkinEspecial = av.skin && av.skin !== 'normal';
-    let pers;
-    if (usaSkinEspecial) {
-      pers = criarSkin(av.skin, { faccao: snap.faccao });
-      if (av.skin === 'esqueleto' && pers?.setChapeu) {
-        pers.setChapeu(snap.classe === 'mago' ? 'mago' : 'guerreiro');
-      }
-    } else {
-      pers = criarPersonagem(snap.classe === 'guerreiro' ? 'guerreiro' : 'mago');
-      pers.setNivel(snap.nivel >= 10 ? 10 : 1);
-      pers.setFaccao(snap.faccao);
-      pers.aplicarCustom({
-        sexo: av.sexo || 'M',
-        pele: av.pele,
-        cabeloEstilo: av.cabeloEstilo,
-        barbaEstilo: av.barbaEstilo,
-        cabeloCor: av.cabeloCor,
-        roupaCor: av.roupaCor,
-        capa: av.capa,
-        aura: av.aura,
-        pet: 'nenhum',
-      });
-    }
-
-    pers.root.scale.setScalar(0.68);
+    const pers = criarMeshPersonagemSnap(snap);
     if (posAnterior) {
       pers.root.position.copy(posAnterior);
       pers.root.rotation.y = rotAnterior;
@@ -1030,6 +1052,105 @@ export function criarMapaMuralha(opcoes = {}) {
       alvoGuerraZ: -1.0,
     };
     atualizarMarcadorBonecoJogador();
+  }
+
+  const jogadoresOnline = new Map();
+
+  function assinaturaOnline(j) {
+    const av = j.avatar || {};
+    return [
+      j.faccao,
+      j.classe,
+      (j.nivel || 1) >= 10 ? 10 : 1,
+      j.skin || av.skin || 'normal',
+      av.sexo || 'M',
+      av.pele ?? '',
+      av.cabeloEstilo || '',
+      av.barbaEstilo || '',
+      av.cabeloCor ?? '',
+      av.roupaCor ?? '',
+      av.capa || '',
+      av.aura || '',
+    ].join('|');
+  }
+
+  function removerJogadorOnline(arroba) {
+    const ent = jogadoresOnline.get(arroba);
+    if (!ent) return;
+    grupo.remove(ent.pers.root);
+    const idxMarc = marcadores.indexOf(ent.marcador);
+    if (idxMarc >= 0) marcadores.splice(idxMarc, 1);
+    jogadoresOnline.delete(arroba);
+  }
+
+  function sincronizarJogadoresOnline(lista, meuArroba) {
+    const eu = String(meuArroba || '').toLowerCase();
+    const validos = (Array.isArray(lista) ? lista : [])
+      .filter((j) => j?.arroba && j.arroba.toLowerCase() !== eu)
+      .slice(0, 24);
+
+    const ativos = new Set(validos.map((j) => j.arroba));
+    for (const arroba of Array.from(jogadoresOnline.keys())) {
+      if (!ativos.has(arroba)) removerJogadorOnline(arroba);
+    }
+
+    validos.forEach((j, i) => {
+      const faccao = j.faccao === 'umbra' ? 'umbra' : 'solaris';
+      const loteIdx = ((Math.trunc(Number(j.lote ?? j.loteLocal ?? 0) || 0) % coordsLotes.length) + coordsLotes.length) % coordsLotes.length;
+      const loteCasa = lotes.find((l) => l.faccao === faccao && l.loteLocal === loteIdx)
+        || lotes.find((l) => l.faccao === faccao);
+      const posAlvo = (j.pos && Number.isFinite(j.pos.x) && Number.isFinite(j.pos.z))
+        ? { x: j.pos.x, z: j.pos.z }
+        : (loteCasa ? { x: loteCasa.x, z: portaCasaZ(loteCasa) } : { x: faccao === 'solaris' ? -10 : 10, z: 1.5 });
+
+      const sig = assinaturaOnline(j);
+      let ent = jogadoresOnline.get(j.arroba);
+
+      if (!ent || ent.assinatura !== sig) {
+        const posAnt = ent ? ent.pers.root.position.clone() : null;
+        const rotAnt = ent ? ent.pers.root.rotation.y : 0;
+        if (ent) {
+          grupo.remove(ent.pers.root);
+        }
+        const pers = criarMeshPersonagemSnap(j);
+        if (posAnt) {
+          pers.root.position.copy(posAnt);
+          pers.root.rotation.y = rotAnt;
+        } else {
+          pers.root.position.set(posAlvo.x, 0, posAlvo.z);
+        }
+        grupo.add(pers.root);
+
+        const marcador = ent?.marcador || registrarMarcador(
+          `online_${j.arroba}`,
+          `${j.arroba} · Nv.${j.nivel || 1}`,
+          new THREE.Vector3(posAlvo.x, 1.95, posAlvo.z),
+          faccao === 'umbra' ? 'boneco_umb' : 'boneco_sol'
+        );
+
+        ent = {
+          arroba: j.arroba,
+          pers,
+          assinatura: sig,
+          marcador,
+          snapshot: j,
+          loteCasa,
+          slotIdx: i + 2,
+          acaoCd: 1.2,
+          alvoPos: j.pos ? posAlvo : null,
+          alvoGuerraZ: -2.5 + (i % 5) * 1.2,
+        };
+        jogadoresOnline.set(j.arroba, ent);
+      } else {
+        ent.snapshot = j;
+        ent.loteCasa = loteCasa;
+        ent.alvoPos = j.pos ? posAlvo : null;
+      }
+
+      ent.marcador.ativo = true;
+      ent.marcador.texto = `${j.arroba} · Nv.${j.nivel || 1}`;
+      ent.marcador.estilo = faccao === 'umbra' ? 'boneco_umb' : 'boneco_sol';
+    });
   }
 
   function getPosBonecoJogador() {
@@ -1292,6 +1413,9 @@ export function criarMapaMuralha(opcoes = {}) {
     if (escuro > 0.05) {
       for (const p of posLanternas) vfx.brasaLanterna(p, dt, escuro * 1.5);
     }
+    for (const p of entradaDungeon.pontosFogo) {
+      vfx.faiscasFogo({ x: p.x + posDungeon.x, y: p.y + posDungeon.y, z: p.z + posDungeon.z }, dt, 0.9);
+    }
     if (foco) {
       if (L.estrelas > 0.2) {
         // Vagalumes dourados do lado Solaris e cianos do lado Umbra
@@ -1313,6 +1437,7 @@ export function criarMapaMuralha(opcoes = {}) {
 
     orbePref.rotation.y = t * 1.4;
     prefeitoNpc.atualizar(dt, false);
+    entradaDungeon.atualizar(dt, t);
     for (const p of pasMoinho) p.rotation.z -= dt * 0.9;
     chamas.forEach((c, i) => {
       c.scale.set(1, 0.85 + Math.sin(t * (12 + i * 3)) * 0.25, 1);
@@ -1390,6 +1515,18 @@ export function criarMapaMuralha(opcoes = {}) {
         }, dt, 5.0, 0.95);
         atualizarMarcadorBonecoJogador();
       }
+      for (const ent of jogadoresOnline.values()) {
+        const alvoX = ent.snapshot.faccao === 'umbra' ? 2.4 : -2.4;
+        moverPersonagemRotina(ent, {
+          x: alvoX,
+          z: ent.alvoGuerraZ,
+          miraX: 0,
+          miraZ: ent.alvoGuerraZ,
+          ageNoLocal: true,
+        }, dt, 4.8, 1.0);
+        const p = ent.pers.root.position;
+        ent.marcador.pos.set(p.x, 1.95, p.z);
+      }
       for (const p of poeiras) {
         p.mesh.visible = true;
         const a = t * 2.5 + p.fase;
@@ -1441,6 +1578,16 @@ export function criarMapaMuralha(opcoes = {}) {
         moverPersonagemRotina(bonecoJogador, alvoJ, dt, 3.8, 1.8);
         atualizarMarcadorBonecoJogador();
       }
+
+      for (const ent of jogadoresOnline.values()) {
+        const st = ent.snapshot;
+        const alvoO = ent.alvoPos
+          ? { x: ent.alvoPos.x, z: ent.alvoPos.z, ageNoLocal: false }
+          : getAlvoRotina(st.faccao, st.trabalho || 'fazendeiro', estado.faseRotina, ent.slotIdx, ent.loteCasa, t);
+        moverPersonagemRotina(ent, alvoO, dt, 4.0, 2.0);
+        const p = ent.pers.root.position;
+        ent.marcador.pos.set(p.x, 1.95, p.z);
+      }
     }
   }
 
@@ -1458,9 +1605,12 @@ export function criarMapaMuralha(opcoes = {}) {
     getLuz,
     getFogos,
     sincronizarBonecoJogador,
+    sincronizarJogadoresOnline,
     getPosBonecoJogador,
     setPrefeitoFalando,
     iniciarGuerra,
+    entradaDungeon,
+    posDungeon,
     atualizar,
   };
 }

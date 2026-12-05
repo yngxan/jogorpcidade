@@ -9,6 +9,13 @@ export const TRABALHOS = [
 ];
 
 export const NOMES_CASAS = ['Cabana Simples', 'Casa de Pedra', 'Mini-Torre Nobre'];
+export const LOTES_POR_BAIRRO = 24;
+
+export function normalizarLoteLocal(idx) {
+  const n = Math.trunc(Number(idx));
+  if (!Number.isFinite(n)) return 0;
+  return ((n % LOTES_POR_BAIRRO) + LOTES_POR_BAIRRO) % LOTES_POR_BAIRRO;
+}
 
 export function hashArroba(arroba) {
   const s = (arroba || '@morador').toLowerCase().replace(/^@+/, '').trim() || 'morador';
@@ -19,8 +26,8 @@ export function hashArroba(arroba) {
   }
   const abs = Math.abs(h);
   const numero = (abs % 240000) + 1;
-  const bairro = Math.floor((numero - 1) / 30) + 1;
-  const loteLocal = ((numero - 1) % 30); // 0..29 dentro do bairro do clã
+  const bairro = Math.floor((numero - 1) / LOTES_POR_BAIRRO) + 1;
+  const loteLocal = (numero - 1) % LOTES_POR_BAIRRO; // 0..23 dentro do bairro do clã
   return {
     arroba: '@' + s,
     numero,
@@ -59,6 +66,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     nivelEstudo: 1,
     nivelOficina: 1,
     nivelCasa: 1, // 1 = Cabana, 2 = Casa de Pedra, 3 = Mini-Torre
+    pontosCla: 0,
     pin: null,
     avatar: padraoAvatar(),
   };
@@ -75,6 +83,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
       if (salvo) {
         const d = JSON.parse(salvo);
         Object.assign(estado, d, { arroba: info.arroba, numero: info.numero });
+        estado.loteLocal = normalizarLoteLocal(estado.loteLocal);
         estado.avatar = Object.assign(padraoAvatar(), d.avatar || {});
         return estado;
       }
@@ -88,6 +97,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     estado.nivelEstudo = 1;
     estado.nivelOficina = 1;
     estado.nivelCasa = 1;
+    estado.pontosCla = 0;
     estado.pin = null;
     estado.avatar = padraoAvatar();
     if (estado.classe === 'mago') {
@@ -116,8 +126,8 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
   function custoOficina() { return 35 * estado.nivelOficina; }
   function custoCasa() { return estado.nivelCasa >= 3 ? 0 : (estado.nivelCasa === 1 ? 40 : 85); }
 
-  function treinar() {
-    const xpGanho = ganhoEstudo();
+  function ganharXP(qtd) {
+    const xpGanho = Math.max(0, Math.round(qtd));
     estado.xp += xpGanho;
     let subiu = false;
     while (estado.xp >= estado.xpProx && estado.nivel < 10) {
@@ -131,6 +141,10 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     return { xpGanho, subiu };
   }
 
+  function treinar() {
+    return ganharXP(ganhoEstudo());
+  }
+
   function trabalhar() {
     const ganho = ganhoTrabalho();
     estado.ouro += ganho;
@@ -142,6 +156,12 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     estado.ouro += Math.max(0, Math.round(qtd));
     salvar();
     return estado.ouro;
+  }
+
+  function ganharPontosCla(qtd) {
+    estado.pontosCla = (estado.pontosCla || 0) + Math.max(0, Math.round(qtd));
+    salvar();
+    return estado.pontosCla;
   }
 
   function melhorarEstudo() {
@@ -180,7 +200,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
   }
 
   function setLoteLocal(idx) {
-    estado.loteLocal = idx;
+    estado.loteLocal = normalizarLoteLocal(idx);
     salvar();
   }
 
@@ -202,7 +222,9 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     salvar,
     treinar,
     trabalhar,
+    ganharXP,
     ganharOuro,
+    ganharPontosCla,
     melhorarEstudo,
     melhorarOficina,
     evoluirCasa,

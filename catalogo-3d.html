@@ -109,6 +109,23 @@
       line-height: 1.45;
     }
     .stats-badge b { color: var(--acento); font-weight: 600; }
+    .topo-dir-cat {
+      pointer-events: auto;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .btn-som {
+      background: rgba(10, 8, 18, 0.78);
+      border: 1px solid var(--panel-borda);
+      color: var(--texto);
+      padding: 7px 10px;
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .btn-som:hover { border-color: var(--acento); background: var(--btn-hover); }
+    .btn-som.ativo { border-color: var(--acento); }
 
     /* Barra inferior rápida no palco */
     .barra-palco {
@@ -277,10 +294,13 @@
           <h1 id="nomeAtual">Esqueleto</h1>
           <div class="sub" id="subAtual">Ossada Maldita · Aceita Elmo e Chapéu</div>
         </div>
-        <div class="stats-badge" id="statsBadge">
-          PS1 <b>32 níveis</b><br />
-          Triângulos: <b id="statTris">--</b><br />
-          Facção: <b id="statFaccao">UMBRA</b>
+        <div class="topo-dir-cat">
+          <div class="stats-badge" id="statsBadge">
+            PS1 <b>32 níveis</b><br />
+            Triângulos: <b id="statTris">--</b><br />
+            Facção: <b id="statFaccao">UMBRA</b>
+          </div>
+          <button id="btnSom" class="btn-som" title="Som (Ligar/Desligar)" aria-label="Som">🔊</button>
         </div>
       </div>
 
@@ -412,6 +432,7 @@
     } from './skins3d.js';
     import { criarEntradaDungeon, criarArenaDungeon } from './dungeon3d.js';
     import { criarVFX3D } from './vfx3d.js';
+    import { tocarMusica, sfx, alternarMudo, estaMudo, desbloquearAudio } from './audio.js';
 
     // =========================================================================
     // CENA & PIPELINE PS1 LOOK 2
@@ -749,6 +770,34 @@
     }, { passive: false });
 
     // =========================================================================
+    // ÁUDIO 16-BIT / PS1 (audio.js)
+    // =========================================================================
+    const btnSom = document.getElementById('btnSom');
+    function atualizarBotaoSom() {
+      if (!btnSom) return;
+      const m = estaMudo();
+      btnSom.textContent = m ? '🔇' : '🔊';
+      btnSom.title = m ? 'Som desligado (clicar para ligar)' : 'Som ligado (clicar para mutar)';
+      btnSom.classList.toggle('ativo', !m);
+    }
+    function sincronizarMusicaVitrine() {
+      if (estado.skinId === 'boss_lich' || estado.skinId === 'boss_aranha') tocarMusica('boss');
+      else if (estado.cena === 'arena' || estado.cena === 'entrada') tocarMusica('guerra');
+      else tocarMusica('noite');
+    }
+    btnSom?.addEventListener('click', () => {
+      desbloquearAudio();
+      const m = alternarMudo();
+      atualizarBotaoSom();
+      if (!m) {
+        sfx.clique();
+        sincronizarMusicaVitrine();
+      }
+    });
+    atualizarBotaoSom();
+    sincronizarMusicaVitrine();
+
+    // =========================================================================
     // CONSTRUÇÃO DOS BOTÕES DA INTERFACE
     // =========================================================================
     function marcarAtivo(seletor, attr, valor) {
@@ -774,6 +823,9 @@
         }
         marcarAtivo('#listaSkins button', 'skin', s.id);
         montarSkin();
+        if (s.id === 'boss_lich' || s.id === 'boss_aranha') sfx.bossLich();
+        else sfx.clique();
+        sincronizarMusicaVitrine();
       });
       listaSkins.appendChild(btn);
     }
@@ -786,6 +838,7 @@
       btn.dataset.chapeu = ch.id;
       btn.textContent = ch.nome;
       btn.addEventListener('click', () => {
+        sfx.clique();
         estado.chapeu = ch.id;
         marcarAtivo('#listaChapeus button', 'chapeu', ch.id);
         if (skinAtual && skinAtual.setChapeu) skinAtual.setChapeu(ch.id);
@@ -802,6 +855,7 @@
       btn.dataset.arma = a.id;
       btn.textContent = a.nome;
       btn.addEventListener('click', () => {
+        sfx.clique();
         estado.armaId = a.id;
         marcarAtivo('#listaArmas button', 'arma', a.id);
         aplicarArma();
@@ -810,6 +864,7 @@
     }
 
     document.getElementById('btnEscudo').addEventListener('click', () => {
+      sfx.clique();
       estado.comEscudo = !estado.comEscudo;
       aplicarEscudo();
     });
@@ -822,6 +877,7 @@
       btn.dataset.pet = p.id;
       btn.textContent = p.nome;
       btn.addEventListener('click', () => {
+        sfx.clique();
         estado.petId = p.id;
         marcarAtivo('#listaPets button', 'pet', p.id);
         aplicarPet();
@@ -832,10 +888,14 @@
 
     // Facção & Olhos
     for (const b of document.querySelectorAll('[data-faccao]')) {
-      b.addEventListener('click', () => aplicarFaccao(b.dataset.faccao));
+      b.addEventListener('click', () => {
+        sfx.clique();
+        aplicarFaccao(b.dataset.faccao);
+      });
     }
     for (const b of document.querySelectorAll('[data-olho]')) {
       b.addEventListener('click', () => {
+        sfx.clique();
         estado.corOlhos = b.dataset.olho;
         marcarAtivo('[data-olho]', 'olho', estado.corOlhos);
         if (skinAtual && skinAtual.setCorOlhos) skinAtual.setCorOlhos(estado.corOlhos);
@@ -922,6 +982,7 @@
       const perto = (p, r) => p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2 * r, 0, (Math.random() - 0.5) * 2 * r));
       switch (ev.tipo) {
         case 'area': {
+          sfx.golpeArea();
           fx.ondaArea(ev.alvo, ev.raio * (0.85 + v * 0.35), f);
           fx.rachaduras(ev.alvo, ev.raio * (0.8 + v * 0.4), f);
           impacto(ev.alvo, 0.9 + v * 0.3, corFaccao);
@@ -931,6 +992,7 @@
           break;
         }
         case 'raio': {
+          sfx.raioArcano();
           fx.raioArcano(ev.origem, ev.alvo, f, 0.5 + v * 0.2, 0.16 + v * 0.12);
           fx.explosaoMagica(ev.alvo, f, 1.1 + v * 0.6);
           fx.rachaduras(ev.alvo, 1.4 + v, f, 2);
@@ -945,6 +1007,7 @@
           break;
         }
         case 'chuva': {
+          sfx.bolaFogo();
           ev.alvos.forEach((a, i) => depois(i * (70 + v * 90) + Math.random() * 60, () => {
             const de = a.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.5, 7 + Math.random() * 3, (Math.random() - 0.5) * 2.5));
             fx.projetil(de, a, f, {
@@ -961,6 +1024,7 @@
           break;
         }
         case 'leque': {
+          sfx.esferaArcana();
           ev.alvos.forEach((a, i) => depois(i * (55 + v * 40), () => fx.projetil(ev.origem, a, f, {
             tamanho: 1.0 + v * 0.5, velocidade: 12 + v * 5, arco: v > 0.5 ? 1.4 : 0.3,
             aoAcertar: (p) => { fx.explosaoMagica(p, f, 0.7); impacto(p, 0.22, corFaccao, { hitstop: false }); },
@@ -982,6 +1046,7 @@
           break;
         }
         case 'investida': {
+          sfx.corte();
           const yaw = giratorio.rotation.y;
           const corte = f === 'solaris' ? 0xffb040 : 0xd080ff;
           const p = ev.alvo.clone(); p.y += ev.raio * 0.9;
@@ -1024,17 +1089,23 @@
       const a = giratorio.rotation.y;
       const f = estado.faccao;
       if (tipo === 'corte') {
+        sfx.corte();
         fx.corteEspada(frenteDoModelo(0.55 * e, 1.05 * e), a, f === 'solaris' ? 0xffb040 : 0x66ffe0, 0.9 * e, 0.6);
       } else if (tipo === 'fogo' || tipo === 'arcana') {
+        if (tipo === 'fogo') sfx.bolaFogo();
+        else sfx.esferaArcana();
         const de = frenteDoModelo(0.4 * e, 1.25 * e);
         const para = frenteDoModelo(4.2 * e, 0.1);
         fx.projetil(de, para, tipo === 'fogo' ? 'solaris' : 'umbra', { tamanho: e > 1 ? 1.6 : 1 });
       } else if (tipo === 'raio') {
+        sfx.raioArcano();
         fx.raioArcano(frenteDoModelo(0.4 * e, 1.3 * e), frenteDoModelo(4.5 * e, 0.1), f, 0.6, 0.16 * Math.sqrt(e));
         fx.explosaoMagica(frenteDoModelo(4.5 * e, 0.3), f, 1);
       } else if (tipo === 'area') {
+        sfx.golpeArea();
         fx.ondaArea(frenteDoModelo(0.6 * e, 0), 3.2 * e, f);
       } else if (tipo === 'pedras') {
+        sfx.pedras();
         fx.pedrasVoando(frenteDoModelo(1.8 * e, 0), 16, 1);
       }
     }
@@ -1044,6 +1115,7 @@
     }
     for (const b of document.querySelectorAll('[data-amb]')) {
       b.addEventListener('click', () => {
+        sfx.clique();
         estado.ambiente = b.dataset.amb;
         marcarAtivo('[data-amb]', 'amb', estado.ambiente);
       });
@@ -1066,12 +1138,16 @@
       }
       if (id === 'entrada') {
         entrada.fecharPortao();
-        setTimeout(() => entrada.abrirPortao(), 900);
+        setTimeout(() => { sfx.abrir(); entrada.abrirPortao(); }, 900);
       }
       aplicarPresetFoco(estado.foco);
+      sincronizarMusicaVitrine();
     }
     for (const b of document.querySelectorAll('[data-cena]')) {
-      b.addEventListener('click', () => aplicarCena(b.dataset.cena));
+      b.addEventListener('click', () => {
+        sfx.clique();
+        aplicarCena(b.dataset.cena);
+      });
     }
 
     // Barra inferior do palco
@@ -1085,6 +1161,7 @@
 
     const btnAndar = document.getElementById('btnAndar');
     btnAndar.addEventListener('click', () => {
+      sfx.clique();
       estado.andando = !estado.andando;
       btnAndar.classList.toggle('ativo', estado.andando);
       btnAndar.textContent = estado.andando ? 'Marcha: Andando' : 'Marcha: Idle';
@@ -1092,13 +1169,17 @@
 
     const btnGiro = document.getElementById('btnGiro');
     btnGiro.addEventListener('click', () => {
+      sfx.clique();
       estado.autoGiro = !estado.autoGiro;
       btnGiro.classList.toggle('ativo', estado.autoGiro);
       btnGiro.textContent = estado.autoGiro ? 'Giro 360°: ON' : 'Giro 360°: OFF';
     });
 
     for (const b of document.querySelectorAll('[data-foco]')) {
-      b.addEventListener('click', () => aplicarPresetFoco(b.dataset.foco));
+      b.addEventListener('click', () => {
+        sfx.clique();
+        aplicarPresetFoco(b.dataset.foco);
+      });
     }
 
     // =========================================================================

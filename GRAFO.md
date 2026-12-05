@@ -15,7 +15,7 @@ _(ainda não descrito: o que cada parte faz e onde mexer para cada tarefa)_
 <!-- /MANUAL -->
 
 ## Documentos
-- `README.md` (49 linhas)
+- `README.md` (55 linhas)
 - `site/DESIGN.md` (96 linhas)
 
 ## Mapa das pastas (quem usa quem)
@@ -23,32 +23,46 @@ _(ainda não descrito: o que cada parte faz e onde mexer para cada tarefa)_
 graph LR
   P0["."]
   P1["vendor"]
-  P0 -->|6| P1
+  P0 -->|9| P1
 ```
 
 ## Centros (módulos mais usados)
-- `vendor/three.module.min.js` ← usado por 6
-- `ps1.js` ← usado por 5
-- `skins3d.js` ← usado por 2
+- `vendor/three.module.min.js` ← usado por 9
+- `ps1.js` ← usado por 7
 - `personagens.js` ← usado por 2
+- `vfx.js` ← usado por 2
+- `dungeon3d.js` ← usado por 2
+- `skins3d.js` ← usado por 2
+- `missoes.js` ← usado por 1
 - `quarto.js` ← usado por 1
-- `economia.js` ← usado por 1
-- `mapa.js` ← usado por 1
 - `chat.js` ← usado por 1
+- `net.js` ← usado por 1
+- `audio.js` ← usado por 1
+- `economia.js` ← usado por 1
+- `vfx3d.js` ← usado por 1
+- `mapa.js` ← usado por 1
+- `ws-nativo.mjs` ← usado por 1
 
 ## Arquivos
 ### `./`
-- **catalogo-3d.html** · 835 linhas
-- **chat.js** · 211 linhas · funções: formatarHoraAgora, normalizarMsg, criarChat · usado por 1
-- **economia.js** · 336 linhas · funções: hashArroba, criarMoradorEstado, desenharCarteiraCanvas · usado por 1
-- **index.html** · 716 linhas
-- **main.js** · 1540 linhas · funções: setSeguirBoneco, sincronizarBotoesDemoFase, sincronizarBonecoMapa, atualizarChatHeader, renderizarChat, setChatAberto, atualizarRotulosHTML, falarTextoPrefeito, abrirOverlayMapa, abrirDialogoPrefeito, fecharDialogoPrefeito, toastEco, mostrarPopupFlutuante, agendarOcultarDica … (+27) · usa: chat.js, economia.js, mapa.js, personagens.js, ps1.js, quarto.js, skins3d.js, three.module.min.js
-- **mapa.js** · 1306 linhas · funções: criarTelhadoDuasAguas, criarMapaMuralha · usa: personagens.js, ps1.js, skins3d.js, three.module.min.js · usado por 1
+- **audio.js** · 868 linhas · funções: notaFreq, compilarMelodia, gerarBaixo, gerarArp, expandirBateria, criarGrafoAudio, desbloquearAudio, instalarDesbloqueioAuto, podeTocar, tocarNotaMusica, tocarBateria, agendarPasso, tickSequenciador, iniciarSequenciador … (+9) · usado por 1
+- **catalogo-3d.html** · 1277 linhas
+- **chat.js** · 257 linhas · funções: formatarHoraAgora, normalizarMsg, criarChat · usado por 1
+- **dungeon3d.js** · 550 linhas · funções: criarMateriais, criarCaveira, criarTocha, criarBraseiro, animarFogo, criarPedregulho, geradorAleatorio, criarEntradaDungeon, criarArenaDungeon · usa: ps1.js, three.module.min.js · usado por 2
+- **economia.js** · 358 linhas · funções: normalizarLoteLocal, hashArroba, criarMoradorEstado, desenharCarteiraCanvas · usado por 1
+- **index.html** · 1071 linhas
+- **main.js** · 3004 linhas · funções: tremer, paraTela, ondaEm, eventoVisual, aplicarModoTela, vfxAtual, avatarAtivo, posEfeito, acaoAvatar, setSeguirBoneco, sincronizarBotoesDemoFase, sincronizarBonecoMapa, atualizarBotaoSom, sincronizarMusicaContexto … (+64) · usa: audio.js, chat.js, dungeon3d.js, economia.js, mapa.js, missoes.js, net.js, personagens.js, ps1.js, quarto.js, skins3d.js, three.module.min.js, vfx.js, vfx3d.js
+- **mapa.js** · 1614 linhas · funções: criarTelhadoDuasAguas, criarMapaMuralha · usa: dungeon3d.js, personagens.js, ps1.js, skins3d.js, three.module.min.js · usado por 1
+- **missoes.js** · 153 linhas · funções: dataHojeLocal, criarEstadoVazio, criarMissoesDiarias · usado por 1
+- **net.js** · 421 linhas · funções: normalizarUrlWS, resolverUrlWS, empacotarJogador, criarClienteRede · usado por 1
 - **personagens.js** · 1472 linhas · funções: criarTexturaOlhoAnime, criarMaterialOlhoAnime, criarParticulasMagia, criarMecha, criarPersonagem · usa: ps1.js, three.module.min.js · usado por 2
-- **ps1.js** · 388 linhas · funções: rnd, criarGrade, fbm, texCanvas, pxRGB, px, getTextura, uvCaixa, matPS1, meshPS1, criarPipelinePS1 · usa: three.module.min.js · usado por 5
-- **quarto.js** · 202 linhas · funções: criarQuartoDarkFantasy · usa: ps1.js, three.module.min.js · usado por 1
-- **server.mjs** · 39 linhas
-- **skins3d.js** · 3361 linhas · funções: getPaleta, criarSombra, criarChapeuMago, criarElmoGuerreiro, construirCranioPS1, criarControleEquipamento, criarSkinEsqueleto, criarSkinEspectro, criarSkinCavaleiroAbissal, criarSkinTemplarioSolaris, criarTexOlhoPrefeito, criarMatOlhoPrefeito, criarPrefeito, criarSkin … (+2) · usa: ps1.js, three.module.min.js · usado por 2
+- **ps1.js** · 777 linhas · funções: rnd, criarGrade, fbm, texCanvas, pxRGB, px, getTextura, uvCaixa, matPS1, meshPS1, criarPipelinePS1 · usa: three.module.min.js · usado por 7
+- **quarto.js** · 840 linhas · funções: criarQuartoDarkFantasy, criarEscritorioPrefeito · usa: ps1.js, three.module.min.js · usado por 1
+- **server.mjs** · 661 linhas · funções: normalizarArroba, hashFaccaoPadrao, formatarHoraAgora, sanitizarPos, sanitizarAvatar, normalizarMorador, normalizarChatMsg, normalizarBoss, carregarEstadoDisco, escreverEstadoAtomicoSync, escreverEstadoAtomicoAsync, agendarSalvar, calcularPlacar, listarOnline … (+3) · usa: ws-nativo.mjs
+- **skins3d.js** · 4735 linhas · funções: getPaleta, criarSombra, criarChapeuMago, criarElmoGuerreiro, construirCranioPS1, criarControleEquipamento, criarSkinEsqueleto, criarSkinEspectro, criarSkinCavaleiroAbissal, criarSkinTemplarioSolaris, criarTexOlhoPrefeito, criarMatOlhoPrefeito, criarPrefeito, sortearSemRepetir … (+5) · usa: ps1.js, three.module.min.js · usado por 2
+- **vfx.js** · 422 linhas · funções: criarCamada, aleat, criarVFX · usa: three.module.min.js · usado por 2
+- **vfx3d.js** · 922 linhas · funções: corDe, matAditivo, criarVFX3D · usa: ps1.js, three.module.min.js, vfx.js · usado por 1
+- **ws-nativo.mjs** · 308 linhas · funções: codificarFrame, criarServidorWS · usado por 1
 
 ### `site/`
 - **app.js** · 1605 linhas · funções: limparArroba, hashArroba, formatarBRL, iniciarDioramaHero, desenharRetratoMorador, desenharSpriteItem, calcularProximoDomingo20hBRT, iniciarContagemRegressiva, atualizarPlacarDOM, iniciarPlacarAoVivo, atualizarCarteira, exportarCarteiraPNG, atualizarBadgeDestinatarioLoja, renderizarLoja … (+10)
@@ -57,5 +71,5 @@ graph LR
 
 ### `vendor/`
 - **three.core.js** · 0 linhas
-- **three.module.min.js** · 0 linhas · usado por 6
+- **three.module.min.js** · 0 linhas · usado por 9
 

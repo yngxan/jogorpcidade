@@ -59,6 +59,25 @@
       background: #231e36; color: #e8c97e; border: 2px solid #564a70;
     }
     .link-site:hover { background: #332b4f; border-color: #e8c97e; }
+    .hud-online {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 10px; font-weight: bold; letter-spacing: 0.4px;
+      padding: 4px 7px; border: 2px solid #463d5c;
+      background: #181426; color: #b7b0c8; white-space: nowrap;
+      cursor: pointer; user-select: none;
+    }
+    .hud-online.online {
+      border-color: #3a9c6e; background: #102a1f; color: #8affc1;
+    }
+    .hud-online.conectando {
+      border-color: #a8873c; background: #261f10; color: #ffe08a;
+    }
+    .hud-online .dot {
+      width: 7px; height: 7px; border-radius: 50%; display: inline-block;
+      background: #7c7592;
+    }
+    .hud-online.online .dot { background: #46ff96; box-shadow: 0 0 6px #46ff96; }
+    .hud-online.conectando .dot { background: #ffd24d; }
 
     /* Botões retrô PS1 */
     button {
@@ -83,6 +102,72 @@
       50% { box-shadow: 0 0 12px 3px rgba(255, 210, 88, 0.95); border-color: #ffffff; }
     }
     button.pulsa-ouro { animation: pulsaOuro 1.1s infinite ease-in-out; }
+
+    .lbl-mob { display: none; }
+    button.missao-btn {
+      position: relative;
+      background: #2f2148; color: #ffe9a8; border-color: #b8944a;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    }
+    button.missao-btn:hover { background: #3f2d60; border-color: #ffe9a8; }
+    .btn-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 15px; height: 15px; padding: 0 4px;
+      font-size: 9px; font-weight: bold; line-height: 1;
+      background: #c82838; color: #fff6d0;
+      border: 1px solid #ffd258;
+      box-shadow: 0 0 6px rgba(255, 210, 88, 0.7);
+    }
+
+    /* Grimório de Missões Diárias (#painel-missoes) */
+    #painel-missoes {
+      display: none;
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      width: 400px; max-width: 94vw; max-height: 70vh; overflow-y: auto;
+      z-index: 26;
+      background: rgba(16, 11, 26, 0.97);
+      border: 2px solid #e8c97e;
+      box-shadow: 0 0 0 2px #3c2f50 inset, 0 6px 0 #06040a;
+      padding: 11px 13px;
+    }
+    #painel-missoes.aberto { display: block; }
+    .missoes-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+      border-bottom: 1px solid #4e4268; padding-bottom: 7px; margin-bottom: 9px;
+    }
+    .missoes-tit { font-size: 13px; font-weight: bold; color: #ffe9a8; letter-spacing: 0.6px; }
+    .missoes-sub { font-size: 10px; color: #b6add0; margin-top: 2px; }
+    .missoes-fechar { padding: 2px 7px; font-size: 11px; flex-shrink: 0; }
+    .missoes-lista { display: flex; flex-direction: column; gap: 8px; }
+    .missao-card {
+      background: #1b152c; border: 1px solid #524670;
+      padding: 8px 9px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .missao-card.pronta { border-color: #f0c456; background: #241b34; }
+    .missao-card.concluida { opacity: 0.78; border-color: #3f5c4e; }
+    .missao-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .missao-nome { font-size: 11px; font-weight: bold; color: #f6eedc; }
+    .missao-rec { font-size: 10px; font-weight: bold; color: #f0c456; white-space: nowrap; }
+    .missao-rodape { display: flex; align-items: center; gap: 8px; }
+    .missao-prog-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+    .missao-prog-bar {
+      flex: 1; height: 9px; background: #0c0814; border: 1px solid #564a70; overflow: hidden;
+    }
+    .missao-prog-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #27888f, #66ffe0);
+      transition: width 0.2s ease;
+    }
+    .missao-card.pronta .missao-prog-fill {
+      background: linear-gradient(90deg, #b87c1e, #ffe070);
+    }
+    .missao-prog-txt { font-size: 10px; font-weight: bold; color: #cfc7e4; min-width: 28px; text-align: right; }
+    .missao-acao { font-size: 10px; padding: 4px 9px; flex-shrink: 0; }
+    .missao-ok {
+      font-size: 10px; font-weight: bold; color: #66ffe0;
+      padding: 3px 7px; border: 1px solid #356e64; background: rgba(24, 64, 56, 0.45);
+      white-space: nowrap; flex-shrink: 0;
+    }
 
     /* Card flutuante de Lote / Casa selecionada no Mapa */
     #card-lote {
@@ -251,6 +336,8 @@
     .rotulo-3d.prefeitura { font-size: 13px; border-color: #f0c456; background: rgba(28, 16, 40, 0.94); padding: 3px 10px; }
     .rotulo-3d.prefeito { border-color: #ffd258; background: rgba(94, 20, 28, 0.95); color: #fff2c4; pointer-events: auto; cursor: pointer; }
     .rotulo-3d.prefeito:hover { background: #8c202c; }
+    .rotulo-3d.dungeon { border-color: #b46cff; background: rgba(30, 14, 52, 0.95); color: #f4d8ff; pointer-events: auto; cursor: pointer; }
+    .rotulo-3d.dungeon:hover { background: #4a2078; border-color: #ffe9a8; }
     .rotulo-3d.solaris { border-color: #ff9c54; color: #ffe4c4; }
     .rotulo-3d.umbra { border-color: #55ffe0; color: #d8fff8; }
     .rotulo-3d.vaga { font-size: 10px; border-color: #c8a866; background: rgba(26, 20, 14, 0.88); color: #f6e2a8; padding: 1px 5px; }
@@ -313,7 +400,7 @@
 
     /* Chat Retrô PS1 Recolhível (Global + Clã) */
     #chat-wrap {
-      position: fixed; bottom: 68px; left: 12px; z-index: 17;
+      position: fixed; bottom: 68px; left: 12px; z-index: 15;
       display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
       pointer-events: none;
     }
@@ -414,61 +501,232 @@
       }
       .barra::-webkit-scrollbar { display: none; }
       .barra button {
-        flex: 1 0 auto; font-size: 9px; padding: 6px 5px;
-        min-height: 34px; white-space: nowrap;
+        flex: 1 0 auto; font-size: 9px; padding: 5px 5px;
+        min-height: 32px; white-space: nowrap;
       }
 
       #banner-tutorial {
-        top: 46px; left: 6px; right: 6px; transform: none;
+        top: 44px; left: 6px; right: 6px; transform: none;
         width: auto; max-width: none; padding: 4px 7px; font-size: 10px; gap: 5px;
       }
       .tut-texto { font-size: 10px; line-height: 1.25; flex: 1; min-width: 0; }
       .tut-pular { font-size: 9px; padding: 4px 6px; }
 
-      #chat-wrap { bottom: 52px; left: 6px; right: auto; }
-      #btn-toggle-chat { padding: 5px 7px; font-size: 10px; }
+      #chat-wrap { bottom: 50px; left: 6px; right: auto; z-index: 15; }
+      body.na-dungeon #chat-wrap { bottom: 62px; }
+      #btn-toggle-chat { padding: 4px 7px; font-size: 10px; }
       #box-chat.aberto {
-        position: fixed; left: 6px; right: 6px; bottom: 52px;
+        position: fixed; left: 6px; right: 6px; bottom: 50px; z-index: 23;
         width: auto; max-width: none; max-height: 36vh;
       }
       .chat-lista { max-height: 20vh; min-height: 64px; }
 
       #card-lote,
       #dialogo-prefeito,
-      #gaveta-demo {
-        bottom: 52px; left: 6px; right: 6px; transform: none;
+      #gaveta-demo,
+      #painel-missoes {
+        bottom: 50px; left: 6px; right: 6px; transform: none;
         width: auto; min-width: 0; max-width: none;
-        padding: 8px 10px; max-height: 36vh; overflow-y: auto;
+        padding: 8px 10px; max-height: 44vh; overflow-y: auto;
       }
+      #card-lote, #gaveta-demo { z-index: 19; }
+      #dialogo-prefeito { z-index: 22; }
+      #painel-missoes { z-index: 26; }
 
       #painel-lateral {
-        top: auto; bottom: 52px; left: 6px; right: 6px;
-        width: auto; max-height: 35vh;
+        top: auto; bottom: 50px; left: 6px; right: 6px;
+        width: auto; max-height: 35vh; z-index: 19;
       }
 
       .rotulo-3d { font-size: 9px; padding: 1px 4px; border-width: 1px; }
       .rotulo-3d.vaga { font-size: 8px; }
     }
+
+    @media (max-width: 640px) {
+      .lbl-desk { display: none; }
+      .lbl-mob { display: inline; }
+      .hud-topo { top: 5px; left: 5px; right: 5px; gap: 3px; }
+      .placar-guerra { padding: 3px 5px; gap: 4px; }
+      .placar-lado { font-size: 8.5px; max-width: 31%; letter-spacing: 0; }
+      .placar-centro { padding: 0 4px; }
+      .placar-tit { font-size: 8.5px; letter-spacing: 0.2px; }
+      .topo-dir { padding: 2px; gap: 2px; }
+      .topo-dir button,
+      .topo-dir .link-site,
+      .topo-dir .hud-online { padding: 4px 5px; font-size: 9px; letter-spacing: 0; }
+      .hud-online .hud-online-label { display: none; }
+
+      .hud-baixo { bottom: 5px; left: 5px; right: 5px; }
+      .barra { padding: 3px; gap: 3px; justify-content: flex-start; }
+      .barra button {
+        flex: 1 0 auto; font-size: 9px; letter-spacing: 0;
+        padding: 5px 5px; min-height: 31px; text-transform: none;
+      }
+      .btn-badge { min-width: 14px; height: 14px; font-size: 8.5px; padding: 0 3px; }
+      #chat-wrap { bottom: 48px; left: 5px; }
+      #box-chat.aberto,
+      #card-lote,
+      #dialogo-prefeito,
+      #gaveta-demo,
+      #painel-missoes,
+      #painel-lateral { bottom: 48px; left: 5px; right: 5px; }
+    }
+
+    /* HUD da Dungeon (Combate vs Lich Rei da Fenda) */
+    button.dungeon-btn { background: #3b1c5e; color: #f0d8ff; border-color: #b46cff; }
+    button.dungeon-btn:hover { background: #522882; border-color: #ffe9a8; }
+
+    #dungeon-hud-topo {
+      display: none; position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+      width: 520px; max-width: calc(100vw - 16px); z-index: 20;
+      background: rgba(12, 8, 22, 0.92); border: 2px solid #9a5cff;
+      box-shadow: 0 4px 0 #06040a; padding: 8px 12px;
+    }
+    #dungeon-hud-topo.aberto { display: block; }
+    .dung-topo-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;
+    }
+    .dung-boss-nome {
+      font-size: 13px; font-weight: bold; color: #ffe9a8; letter-spacing: 0.6px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dung-hp-wrap {
+      position: relative; width: 100%; height: 18px;
+      background: #140c1c; border: 2px solid #6a449c; overflow: hidden;
+    }
+    .dung-hp-fill {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #9a2040, #e04068, #b46cff);
+      transition: width 0.16s ease-out;
+    }
+    .dung-hp-txt {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: bold; color: #fff6e8; text-shadow: 0 1px 0 #000;
+    }
+
+    #dungeon-vitoria {
+      display: none; position: fixed; top: 88px; left: 50%; transform: translateX(-50%);
+      z-index: 22; background: rgba(18, 12, 32, 0.95); border: 2px solid #f0c456;
+      box-shadow: 0 5px 0 #06040a; padding: 10px 14px; text-align: center;
+      max-width: calc(100vw - 20px);
+    }
+    #dungeon-vitoria.aberto { display: block; }
+    .dung-vit-tit { font-size: 13px; font-weight: bold; color: #ffe9a8; margin-bottom: 4px; }
+    .dung-vit-sub { font-size: 11px; color: #66ffe0; margin-bottom: 8px; }
+
+    #barra-dungeon { gap: 6px; }
+    .skill-btn {
+      position: relative; overflow: hidden; min-width: 106px;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      padding: 7px 10px; border-color: #7c58b8; background: #1e1532;
+    }
+    .skill-btn:hover:not(:disabled) { border-color: #ffe9a8; background: #2c2048; }
+    .skill-btn:disabled { opacity: 0.62; cursor: not-allowed; }
+    .skill-btn .skill-cd {
+      position: absolute; left: 0; bottom: 0; top: 0; width: 0%;
+      background: rgba(154, 92, 255, 0.34); pointer-events: none;
+    }
+    .skill-btn .skill-nom { position: relative; z-index: 1; font-size: 11px; }
+    .skill-btn .skill-sub { position: relative; z-index: 1; font-size: 9px; color: #b8a8d8; }
+
+    #dungeon-danos { position: fixed; inset: 0; pointer-events: none; z-index: 25; overflow: hidden; }
+    @keyframes danoSubir {
+      0% { opacity: 0; transform: translate(-50%, 0) scale(0.8); }
+      18% { opacity: 1; transform: translate(-50%, -14px) scale(1.15); }
+      100% { opacity: 0; transform: translate(-50%, -62px) scale(0.96); }
+    }
+    .dano-float {
+      position: fixed; font-weight: bold; font-size: 17px; color: #fff2c4;
+      text-shadow: 0 2px 0 #07050c, 0 0 8px rgba(0, 0, 0, 0.9);
+      animation: danoSubir 0.9s ease-out forwards; white-space: nowrap;
+    }
+    .dano-float.crit { font-size: 20px; color: #ff8a48; }
+    .dano-float.boss { font-size: 15px; color: #d898ff; }
+
+    @media (max-width: 720px) {
+      #dungeon-hud-topo { top: 6px; padding: 6px 8px; }
+      .dung-boss-nome { font-size: 11px; }
+      #btn-voltar-dungeon { font-size: 9px; padding: 4px 6px; }
+      #barra-dungeon { padding: 4px; gap: 4px; }
+      .skill-btn { min-width: 0; flex: 1 1 0; padding: 6px 3px; }
+      .skill-btn .skill-nom { font-size: 9px; }
+      .skill-btn .skill-sub { font-size: 8px; }
+    }
+
+    /* Modo Gravação Reels 9:16 */
+    body.modo-reels {
+      background: #000000;
+    }
+    body.modo-reels #cena,
+    body.modo-reels #rotulos-3d,
+    body.modo-reels #dungeon-danos {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      right: auto;
+      bottom: auto;
+      transform: translate(-50%, -50%);
+      overflow: hidden;
+    }
+    body.modo-reels #cena {
+      box-shadow: 0 0 0 1px rgba(232, 201, 126, 0.25), 0 0 42px rgba(0, 0, 0, 0.95);
+    }
+    body.modo-reels .hud-topo,
+    body.modo-reels .hud-baixo,
+    body.modo-reels #chat-wrap,
+    body.modo-reels #gaveta-demo,
+    body.modo-reels #banner-tutorial,
+    body.modo-reels #card-lote,
+    body.modo-reels #dialogo-prefeito,
+    body.modo-reels #painel-missoes,
+    body.modo-reels #painel-lateral,
+    body.modo-reels #dungeon-hud-topo,
+    body.modo-reels #dungeon-vitoria,
+    body.modo-reels #toast-eco {
+      display: none !important;
+    }
+    #btn-sair-reels {
+      display: none;
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 95;
+      padding: 4px 8px;
+      font-size: 10px;
+      letter-spacing: 0.4px;
+      background: rgba(12, 9, 22, 0.72);
+      color: #e8e2f0;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      opacity: 0.72;
+    }
+    #btn-sair-reels:hover { opacity: 1; border-color: #e8c97e; color: #ffe9a8; }
+    body.modo-reels #btn-sair-reels { display: block; }
   </style>
 </head>
 <body>
   <canvas id="cena"></canvas>
   <div id="rotulos-3d"></div>
+  <button type="button" id="btn-sair-reels" title="Sair do Modo Reels (ESC)">✕ Sair 9:16</button>
 
   <!-- Placar da Guerra & Navegação Limpa -->
   <div class="hud-topo">
     <div class="placar-guerra">
-      <div class="placar-lado sol">SOLARIS · 62.427</div>
+      <div class="placar-lado sol" id="placar-sol">SOLARIS · 62.427</div>
       <div class="placar-centro">
         <div class="placar-tit" id="topo-status">PREFEITURA: NEUTRA (SEM DONO) · 1ª GUERRA NO DOMINGO</div>
         <div class="placar-sub" id="topo-sub">Guerra de Domingo · Clique numa Vaguinha ou Casa no mapa</div>
       </div>
-      <div class="placar-lado umb">UMBRA · 58.106</div>
+      <div class="placar-lado umb" id="placar-umb">UMBRA · 58.106</div>
     </div>
 
     <div class="topo-dir">
+      <button type="button" id="hud-online" class="hud-online" title="Modo local (offline)">
+        <span class="dot"></span>
+        <span id="hud-online-num">Local</span>
+      </button>
       <a class="link-site" href="./site/">Site</a>
       <button id="btn-abrir-carteira" class="ouro">Carteira</button>
+      <button id="btn-som" title="Som (Ligar/Desligar)" aria-label="Som">🔊</button>
     </div>
   </div>
 
@@ -694,6 +952,7 @@
     </div>
     <div class="demo-row">
       <button id="demo-reiniciar-tutorial" class="acao">🎓 Reiniciar Tutorial</button>
+      <button id="demo-reels" class="ouro">🎬 Modo Reels 9:16</button>
     </div>
   </div>
 
@@ -724,13 +983,47 @@
     </div>
   </div>
 
+  <!-- HUD de Combate da Dungeon -->
+  <div id="dungeon-hud-topo">
+    <div class="dung-topo-row">
+      <span class="dung-boss-nome">👑 LICH REI DA FENDA</span>
+      <button id="btn-voltar-dungeon" class="ouro">← Voltar ao Mapa</button>
+    </div>
+    <div class="dung-hp-wrap">
+      <div class="dung-hp-fill" id="dung-hp-fill"></div>
+      <div class="dung-hp-txt" id="dung-hp-txt">1000 / 1000 HP</div>
+    </div>
+  </div>
+
+  <div id="dungeon-vitoria">
+    <div class="dung-vit-tit">🏆 LICH REI DA FENDA DERROTADO!</div>
+    <div class="dung-vit-sub" id="dung-vit-sub">+150 Ouro · +80 XP · +50 Pontos pro Clã</div>
+    <button id="btn-dung-renascer" class="ouro">⚔ Lutar Novamente</button>
+  </div>
+
+  <div id="dungeon-danos"></div>
+
+  <!-- Grimório de Missões Diárias -->
+  <div id="painel-missoes" role="dialog" aria-label="Missões Diárias">
+    <div class="missoes-head">
+      <div>
+        <div class="missoes-tit">📜 GRIMÓRIO DE MISSÕES</div>
+        <div class="missoes-sub" id="missoes-sub">3 missões diárias · Reinicia à meia-noite</div>
+      </div>
+      <button id="btn-fechar-missoes" class="missoes-fechar" aria-label="Fechar missões">✕</button>
+    </div>
+    <div id="missoes-lista" class="missoes-lista"></div>
+  </div>
+
   <!-- Barra Inferior Limpa do Jogador -->
   <div class="hud-baixo">
     <div class="barra" id="barra-mapa">
-      <button id="btn-ir-minha-casa" class="ouro">🏠 Minha Casa</button>
-      <button id="btn-seguir-boneco">👁 Seguir Meu Boneco</button>
+      <button id="btn-ir-minha-casa" class="ouro"><span class="lbl-desk">🏠 Minha Casa</span><span class="lbl-mob">🏠 Casa</span></button>
+      <button id="btn-seguir-boneco"><span class="lbl-desk">👁 Seguir Meu Boneco</span><span class="lbl-mob">👁 Seguir</span></button>
+      <button id="btn-entrar-dungeon" class="dungeon-btn">⚔ Dungeon</button>
+      <button id="btn-missoes" class="missao-btn">📜 Missões <span id="badge-missoes" class="btn-badge" style="display:none;">0</span></button>
       <button id="btn-falar-prefeito" class="acao">💬 Prefeito</button>
-      <button id="btn-trocar-arroba">🔍 Buscar @</button>
+      <button id="btn-trocar-arroba"><span class="lbl-desk">🔍 Buscar @</span><span class="lbl-mob">🔍 @</span></button>
       <button id="btn-demo-mapa">⚙ Demo</button>
     </div>
 
@@ -739,6 +1032,13 @@
       <button id="btn-acao" class="acao">⚔ Ação</button>
       <button id="btn-toggle-painel" class="ativo">Painel</button>
       <button id="btn-demo-quarto">⚙ Demo</button>
+    </div>
+
+    <div class="barra" id="barra-dungeon" style="display:none;">
+      <button class="skill-btn" data-skill="corte"><span class="skill-cd"></span><span class="skill-nom">⚔ Corte</span><span class="skill-sub">1s</span></button>
+      <button class="skill-btn" data-skill="fogo"><span class="skill-cd"></span><span class="skill-nom">🔥 Bola de Fogo</span><span class="skill-sub">2s</span></button>
+      <button class="skill-btn" data-skill="raio"><span class="skill-cd"></span><span class="skill-nom">⚡ Raio Arcano</span><span class="skill-sub">2.5s</span></button>
+      <button class="skill-btn" data-skill="area"><span class="skill-cd"></span><span class="skill-nom">💥 Golpe de Área</span><span class="skill-sub">3.5s</span></button>
     </div>
 
     <div class="dica" id="dica-controle">WASD / Setas ou Botão Direito: mover mapa · Botão Esquerdo: girar · Scroll: zoom · Clique em vagas/casas</div>
