@@ -460,10 +460,11 @@ function maxCamPanMapa() {
 
 function atualizarPlacarTopo(st = net.status()) {
   if (!placarSolEl || !placarUmbEl) return;
+  const popReinos = mapa.getPopulacaoReinos ? mapa.getPopulacaoReinos() : null;
   const popSim = mapa.getPopulacaoSimulada ? mapa.getPopulacaoSimulada() : 0;
   if (popSim > 0) {
-    const solPop = Math.ceil(popSim / 2);
-    const umbPop = Math.floor(popSim / 2);
+    const solPop = popReinos ? popReinos.popSolaris : Math.ceil(popSim / 2);
+    const umbPop = popReinos ? popReinos.popUmbra : Math.floor(popSim / 2);
     placarSolEl.textContent = `SOLARIS · ${solPop.toLocaleString('pt-BR')} mor.`;
     placarUmbEl.textContent = `UMBRA · ${umbPop.toLocaleString('pt-BR')} mor.`;
     return;
@@ -1498,13 +1499,17 @@ function atualizarHudGeral() {
   const bonusNv = morador.getBonusNivel();
   const st = document.getElementById('topo-status');
   const sub = document.getElementById('topo-sub');
+  const infoInfra = mapa.getNivelInfra ? mapa.getNivelInfra() : { nvPrefeitura: 1, tituloPrefeitura: 'Vila Fundadora' };
+  const nvPref = infoInfra.nvPrefeitura || 1;
+  const titPref = String(infoInfra.tituloPrefeitura || 'Vila Fundadora').toUpperCase();
+  const prefNivelTxt = nvPref > 1 ? `PREFEITURA NV.${nvPref} · ${titPref}` : `PREFEITURA NV.${nvPref}`;
   const prefNome = me.prefeito === 'neutro'
-    ? 'NEUTRA (SEM DONO)'
+    ? 'NEUTRA'
     : (me.prefeito === 'solaris' ? 'SOLARIS' : 'UMBRA');
   if (st) {
     st.textContent = me.emGuerra
       ? '⚔ A MURALHA CAIU! GUERRA PELA PREFEITURA!'
-      : `PREFEITURA: ${prefNome} · IMPOSTO ${me.imposto}% · REVOLTA +${me.revolta}%`;
+      : `${prefNivelTxt} · ${prefNome} · IMP ${me.imposto}% · REV +${me.revolta}%`;
   }
   const ROTULO_FASE = {
     manha: '☀ MANHÃ · ESCOLA',
@@ -3604,38 +3609,76 @@ document.getElementById('demo-prefeito')?.addEventListener('click', () => {
 document.getElementById('demo-reiniciar-tutorial')?.addEventListener('click', () => { sfx.clique(); reiniciarTutorial(); });
 
 const demoPopInfoEl = document.getElementById('demo-pop-info');
-function aplicarSimulacaoIlhaDemo(qtd) {
+let timerToastEvolucao = null;
+window.addEventListener('reinos:evolucao_cidade', (ev) => {
+  const d = ev?.detail || {};
+  const nv = d.nvPrefeitura || 1;
+  sfx.evolucaoPrefeitura(nv);
+  const tit = String(d.tituloPrefeitura || 'Vila Fundadora').toUpperCase();
+  const msg = `🏛 PREFEITURA EVOLUIU PARA NV.${nv} · ${tit}!`;
+  toastEco(msg);
+  let el = document.getElementById('toast-evolucao');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast-evolucao';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.remove('ativo');
+  void el.offsetWidth;
+  el.classList.add('ativo');
+  if (timerToastEvolucao) clearTimeout(timerToastEvolucao);
+  timerToastEvolucao = setTimeout(() => {
+    el.classList.remove('ativo');
+    timerToastEvolucao = null;
+  }, 3400);
+  atualizarHudGeral();
+});
+
+function aplicarSimulacaoIlhaDemo(qtdPorLado) {
   sfx.clique();
   if (tela !== 'mapa') abrirTela('mapa');
   setSeguirBoneco(false);
-  mapa.simularPopulacao(qtd);
+  const res = mapa.simularPorLado
+    ? mapa.simularPorLado(qtdPorLado)
+    : mapa.simularPopulacao(qtdPorLado * 2);
   document.querySelectorAll('[data-pop]').forEach((b) => {
-    b.classList.toggle('ativo', Number(b.dataset.pop) === qtd);
+    b.classList.toggle('ativo', Number(b.dataset.pop) === qtdPorLado);
   });
+  const infoInfra = mapa.getNivelInfra ? mapa.getNivelInfra() : (res?.infoInfra || { nvPrefeitura: 1 });
   if (demoPopInfoEl) {
-    demoPopInfoEl.textContent = `${qtd.toLocaleString('pt-BR')} players`;
+    demoPopInfoEl.textContent = `Lv.${infoInfra.nvPrefeitura || 1} · ${qtdPorLado.toLocaleString('pt-BR')}/lado`;
   }
-  if (qtd <= 0) {
-    vooAlvo = { x: 0, y: 1.2, z: 0, dist: 38.0, pitch: 0.50, yaw: 0 };
-  } else {
-    const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 80;
-    const pitch = qtd >= 100000 ? 1.04 : (qtd >= 10000 ? 0.90 : (qtd >= 1000 ? 0.80 : (qtd >= 500 ? 0.74 : 0.68)));
-    const aspect = Math.max(0.5, camera.aspect || 1);
-    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-    const distX = ((80 + raio) * 1.08) / (tanHalfV * aspect);
-    const distZ = (raio * 1.12) / (tanHalfV * Math.sin(pitch));
-    const dist = Math.min(maxCamDistMapa(), Math.max(distX, distZ));
-    vooAlvo = { x: 0, y: 1.2, z: 0, dist, pitch, yaw: 0 };
+  if (!(vooAlvo && vooAlvo.travaPrefeitura)) {
+    if (qtdPorLado <= 0) {
+      vooAlvo = { x: 0, y: 1.2, z: 0, dist: 38.0, pitch: 0.50, yaw: 0 };
+    } else {
+      const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 80;
+      const pitch = qtdPorLado >= 50000 ? 1.04 : (qtdPorLado >= 10000 ? 0.90 : (qtdPorLado >= 1000 ? 0.80 : (qtdPorLado >= 500 ? 0.74 : 0.68)));
+      const aspect = Math.max(0.5, camera.aspect || 1);
+      const tanHalfV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      const distX = ((80 + raio) * 1.08) / (tanHalfV * aspect);
+      const distZ = (raio * 1.12) / (tanHalfV * Math.sin(pitch));
+      const dist = Math.min(maxCamDistMapa(), Math.max(distX, distZ));
+      vooAlvo = { x: 0, y: 1.2, z: 0, dist, pitch, yaw: 0 };
+    }
   }
   atualizarPlacarTopo();
   atualizarHudGeral();
 }
-document.getElementById('demo-pop-0')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(0));
-document.getElementById('demo-pop-100')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(100));
-document.getElementById('demo-pop-500')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(500));
-document.getElementById('demo-pop-1000')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(1000));
-document.getElementById('demo-pop-10000')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(10000));
-document.getElementById('demo-pop-100000')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(100000));
+for (const marco of [0, 100, 500, 1000, 5000, 10000, 50000, 100000]) {
+  document.getElementById(`demo-pop-${marco}`)?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(marco));
+}
+document.getElementById('demo-ver-prefeitura')?.addEventListener('click', () => {
+  sfx.clique();
+  if (tela !== 'mapa') abrirTela('mapa');
+  setSeguirBoneco(false);
+  camAlvo.set(0, 6, 0);
+  camDist = 34;
+  camPitch = 0.42;
+  camYaw = 0;
+  vooAlvo = { x: 0, y: 6, z: 0, dist: 34, pitch: 0.42, yaw: 0, travaPrefeitura: true };
+});
 
 // ============================================================
 // CONTROLES DE CÂMERA + MULTI-TOUCH + RAYCASTER DE CLIQUE

@@ -303,6 +303,32 @@
     .demo-tit { color: #e8c97e; font-weight: bold; margin-bottom: 6px; display: flex; justify-content: space-between; }
     .demo-row { display: flex; gap: 4px; margin-bottom: 5px; flex-wrap: wrap; }
     .demo-row button { flex: 1; font-size: 10px; padding: 5px 4px; }
+    .demo-row-niveis button { flex: 1 1 calc(25% - 4px); font-size: 9.5px; padding: 4px 2px; white-space: nowrap; }
+
+    #toast-evolucao {
+      position: fixed;
+      left: 50%;
+      top: 74px;
+      transform: translate(-50%, -10px) scale(0.94);
+      z-index: 42;
+      pointer-events: none;
+      opacity: 0;
+      max-width: calc(100vw - 24px);
+      padding: 8px 14px;
+      background: rgba(18, 13, 30, 0.95);
+      border: 2px solid #f0c456;
+      box-shadow: 0 4px 0 #07050c, 0 0 18px rgba(240, 196, 86, 0.45);
+      color: #ffe9a8;
+      font-size: 12px;
+      font-weight: bold;
+      letter-spacing: 0.6px;
+      text-align: center;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    #toast-evolucao.ativo {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+    }
 
     /* Modal Onboarding Inicial (Entrar pelo @) */
     #modal-entrada {
@@ -1049,7 +1075,7 @@
     <div class="placar-guerra">
       <div class="placar-lado sol" id="placar-sol">SOLARIS · 0</div>
       <div class="placar-centro">
-        <div class="placar-tit" id="topo-status">PREFEITURA: NEUTRA (SEM DONO) · 1ª GUERRA NO DOMINGO</div>
+        <div class="placar-tit" id="topo-status">PREFEITURA NV.1 · NEUTRA · 1ª GUERRA NO DOMINGO</div>
         <div class="placar-sub" id="topo-sub">Guerra de Domingo · Clique numa Vaguinha ou Casa no mapa</div>
       </div>
       <div class="placar-lado umb" id="placar-umb">UMBRA · 0</div>
@@ -1343,18 +1369,24 @@
       <button id="demo-reels" class="ouro">🎬 Modo Reels 9:16</button>
     </div>
     <div class="demo-tit" style="margin-top:4px; font-size:10px;">
-      <span>🏝 Simular Ilha:</span>
-      <span id="demo-pop-info" style="color:#cfe8ff;">0 players</span>
+      <span>🏝 Simular Cidade (por lado):</span>
+      <span id="demo-pop-info" style="color:#cfe8ff;">Lv.1 · 0/lado</span>
+    </div>
+    <div class="demo-row demo-row-niveis">
+      <button id="demo-pop-0" data-pop="0" class="ativo">Lv.1 (0)</button>
+      <button id="demo-pop-100" data-pop="100">Lv.2 (100)</button>
+      <button id="demo-pop-500" data-pop="500">Lv.3 (500)</button>
+      <button id="demo-pop-1000" data-pop="1000">Lv.4 (1K)</button>
+      <button id="demo-pop-5000" data-pop="5000">Lv.5 (5K)</button>
+      <button id="demo-pop-10000" data-pop="10000">Lv.6 (10K)</button>
+      <button id="demo-pop-50000" data-pop="50000">Lv.7 (50K)</button>
+      <button id="demo-pop-100000" data-pop="100000">Lv.8 (100K)</button>
     </div>
     <div class="demo-row">
-      <button id="demo-pop-0" data-pop="0" class="ativo">🌱 0 (Zerar)</button>
-      <button id="demo-pop-100" data-pop="100">🏘 100</button>
-      <button id="demo-pop-500" data-pop="500">🏙 500</button>
-      <button id="demo-pop-1000" data-pop="1000">👑 1.000</button>
-      <button id="demo-pop-10000" data-pop="10000">🔥 10K</button>
-      <button id="demo-pop-100000" data-pop="100000">🌌 100K</button>
+      <button id="demo-ver-prefeitura" class="ouro">🏛 Ver Prefeitura</button>
     </div>
   </div>
+  <div id="toast-evolucao" role="status" aria-live="polite"></div>
 
   <!-- Modal Carteira -->
   <div id="modal-carteira">

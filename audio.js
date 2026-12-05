@@ -1023,4 +1023,41 @@ export const sfx = {
     oscEnv(1318.5 * p, 1318.5 * p, 0.14, { wave: 'sine', vol: 0.12, delay: 0.08, eco: true });
     oscEnv(1975.5 * p, 1975.5 * p, 0.22, { wave: 'triangle', vol: 0.11, delay: 0.13, eco: true });
   },
+
+  // --- PASSO 3 (FASE B): EVOLUÇÃO DE 8 NÍVEIS DA PREFEITURA ---
+  evolucaoPrefeitura(nivel = 2) {
+    const nv = Math.max(1, Math.min(8, Number(nivel) || 2));
+    const p = pitchVar(0.02);
+
+    // Sino imperial grave (fundamental + parciais metálicas)
+    const sinoBase = 130.81 * p; // C3
+    oscEnv(sinoBase, sinoBase * 0.995, 0.95, { wave: 'triangle', vol: 0.24, eco: true });
+    oscEnv(sinoBase * 2.0, sinoBase * 1.99, 0.72, { wave: 'sine', vol: 0.13, eco: true });
+    oscEnv(sinoBase * 2.76, sinoBase * 2.75, 0.45, { wave: 'sine', vol: 0.07, eco: true });
+
+    // Arpejo ascendente chiptune/PS1 (cresce com o nível da Prefeitura: 1..8)
+    const escala = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51];
+    const qtdNotas = Math.min(escala.length, 3 + Math.ceil(nv * 0.65));
+    for (let i = 0; i < qtdNotas; i++) {
+      const f = escala[i] * p;
+      const d = 0.09 + i * 0.055;
+      oscEnv(f, f, 0.22, { wave: 'square', vol: 0.085 + nv * 0.005, delay: d, cutoff: 3400 + nv * 220, eco: true });
+      oscEnv(f * 0.5, f * 0.5, 0.2, { wave: 'triangle', vol: 0.075, delay: d });
+    }
+
+    // Acorde triunfante final (mais encorpado nos níveis altos)
+    const dAcorde = 0.09 + qtdNotas * 0.055;
+    const durAcorde = 0.45 + nv * 0.05;
+    const vozes = [261.63, 392.0, 523.25];
+    if (nv >= 3) vozes.push(659.25);
+    if (nv >= 5) vozes.push(783.99);
+    if (nv >= 7) vozes.push(1046.5, 1318.51);
+    vozes.forEach((f) => {
+      oscEnv(f * p, f * p, durAcorde, { wave: 'triangle', vol: 0.1, delay: dAcorde, eco: true });
+    });
+    if (nv >= 6) {
+      // Segundo badalar agudo imperial para Bastilha / Fortaleza
+      oscEnv(1046.5 * p, 1046.5 * p, 0.42, { wave: 'sine', vol: 0.1, delay: dAcorde + 0.06, eco: true });
+    }
+  },
 };

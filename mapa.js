@@ -15,6 +15,7 @@ import {
   minAbsXLeque,
 } from './layoutIlha.js';
 import { criarChunksCidade } from './chunksCidade.js';
+import { criarInfraestruturaReinos, calcularNivelPorPop } from './infraestrutura.js';
 
 function criarTelhadoDuasAguas(largura, profundidade, altura, matTelhado, matFrontao, matMadeira) {
   const g = new THREE.Group();
@@ -1139,6 +1140,8 @@ export function criarMapaMuralha(opcoes = {}) {
   // 7. ENGINE DE CHUNKS 32×32m + VAGUINHAS + COMPATIBILIDADE DE LOTES
   // =======================================================
   const chunksCidade = criarChunksCidade(grupo);
+  const infra = criarInfraestruturaReinos(grupo, null);
+  let infoInfraAtual = infra.atualizarNiveis(0, 0);
 
   let popSolaris = 0;
   let popUmbra = 0;
@@ -2485,20 +2488,32 @@ export function criarMapaMuralha(opcoes = {}) {
   }
 
   function definirPopulacaoReinos(popSol, popUmb) {
-    popSolaris = Math.max(0, Math.min(layout.MAX_LOTES_LADO, Math.trunc(Number(popSol) || 0)));
-    popUmbra = Math.max(0, Math.min(layout.MAX_LOTES_LADO, Math.trunc(Number(popUmb) || 0)));
-    chunksCidade.definirPopulacao(popSolaris, popUmbra);
+    const popSolReal = Math.max(0, Math.trunc(Number(popSol) || 0));
+    const popUmbReal = Math.max(0, Math.trunc(Number(popUmb) || 0));
+    popSolaris = popSolReal;
+    popUmbra = popUmbReal;
+    const chunksSol = Math.min(layout.MAX_LOTES_LADO, popSolReal);
+    const chunksUmb = Math.min(layout.MAX_LOTES_LADO, popUmbReal);
+    chunksCidade.definirPopulacao(chunksSol, chunksUmb);
 
-    raioAlvoSol = layout.raioIlhaParaPop('solaris', popSolaris, VAGAS_PADRAO);
-    raioAlvoUmb = layout.raioIlhaParaPop('umbra', popUmbra, VAGAS_PADRAO);
+    const nivelAnterior = infoInfraAtual ? infoInfraAtual.nvPrefeitura : 1;
+    const infoInfra = infra.atualizarNiveis(popSolReal, popUmbReal);
+    infoInfraAtual = infoInfra;
+    if (infoInfra.mudouPrefeitura && infoInfra.nvPrefeitura > nivelAnterior && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('reinos:evolucao_cidade', { detail: infoInfra }));
+    }
+
+    raioAlvoSol = layout.raioIlhaParaPop('solaris', chunksSol, VAGAS_PADRAO);
+    raioAlvoUmb = layout.raioIlhaParaPop('umbra', chunksUmb, VAGAS_PADRAO);
     atualizarMarcadoresVagas();
     sincronizarLotesCompatibilidade();
     atualizarVisibilidadeNPCs();
     return {
-      popSolaris,
-      popUmbra,
+      popSolaris: popSolReal,
+      popUmbra: popUmbReal,
       raioSolaris: raioAlvoSol,
       raioUmbra: raioAlvoUmb,
+      infoInfra,
     };
   }
 
@@ -2513,7 +2528,36 @@ export function criarMapaMuralha(opcoes = {}) {
       popUmbra: res.popUmbra,
       fator: Math.max(raioAlvoSol, raioAlvoUmb) / 80,
       raio: getRaioExpansao(),
+      infoInfra: res.infoInfra,
     };
+  }
+
+  function simularPorLado(qtdPorLado) {
+    const porLado = Math.max(0, Math.trunc(Number(qtdPorLado) || 0));
+    const res = definirPopulacaoReinos(porLado, porLado);
+    return {
+      porLado,
+      populacao: popSolaris + popUmbra,
+      popSolaris: res.popSolaris,
+      popUmbra: res.popUmbra,
+      fator: Math.max(raioAlvoSol, raioAlvoUmb) / 80,
+      raio: getRaioExpansao(),
+      infoInfra: res.infoInfra,
+    };
+  }
+
+  function getNivelInfra() {
+    const info = infoInfraAtual || calcularNivelPorPop(Math.min(popSolaris, popUmbra));
+    return {
+      nvPrefeitura: info.nvPrefeitura ?? info.nivel ?? 1,
+      nvSolaris: info.nvSolaris ?? calcularNivelPorPop(popSolaris).nivel,
+      nvUmbra: info.nvUmbra ?? calcularNivelPorPop(popUmbra).nivel,
+      tituloPrefeitura: info.tituloPrefeitura ?? info.titulo ?? 'Vila Fundadora',
+    };
+  }
+
+  function getPopulacaoReinos() {
+    return { popSolaris, popUmbra };
   }
 
   function getPopulacaoSimulada() {
@@ -2577,6 +2621,7 @@ export function criarMapaMuralha(opcoes = {}) {
 
     const ehNoite = estado.periodo === 'noite' || luzAtual.estrelas > 0.45;
     chunksCidade.atualizarCamera(cameraOpt || null, alvoFoco, ehNoite);
+    infra.atualizarAnimacao(dt, t, ehNoite);
 
     const pulsoEspuma = Math.sin(t * 2.1);
     espumaCentral.scale.set(1 + pulsoEspuma * 0.012, 1, 1 + pulsoEspuma * 0.012);
@@ -2825,8 +2870,11 @@ export function criarMapaMuralha(opcoes = {}) {
     iniciarGuerra,
     aplicarResultadoGuerra,
     simularPopulacao,
+    simularPorLado,
     definirPopulacaoReinos,
     getPopulacaoSimulada,
+    getPopulacaoReinos,
+    getNivelInfra,
     getFatorExpansao,
     getRaioExpansao,
     buscarCasaEmPonto,
