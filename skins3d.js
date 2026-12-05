@@ -13,6 +13,7 @@ export const SKINS_CATALOGO = [
   { id: 'cavaleiro_abissal', nome: 'Cavaleiro Abissal', subtitulo: 'Armadura Negra · Visor em Brasa' },
   { id: 'templario_solaris', nome: 'Templário Solaris', subtitulo: 'Bronze/Ouro · Brasão Solar & Capa' },
   { id: 'boss_lich', nome: '👑 BOSS · Lich Rei da Fenda', subtitulo: 'Dungeon · 2,6× maior · Golpe de Área & Raio Arcano', boss: true },
+  { id: 'boss_aranha', nome: '👑 BOSS · Rainha Tecelã do Abismo', subtitulo: 'Dungeon · Mulher-aranha · Abdômen pulsante · Teia & Pisão', boss: true },
 ];
 
 export const CHAPEUS_CATALOGO = [
@@ -2909,9 +2910,591 @@ export function criarBossLich(opts = {}) {
   };
 }
 
+// ============================================================================
+// BOSS 2 DA DUNGEON: RAINHA TECELÃ DO ABISMO (mulher-aranha, ~2,4× o boneco)
+// - Tronco de mulher em armadura-espartilho de quitina com filigrana dourada,
+//   cabelo longo, tiara de chifres e 4 olhinhos de aranha na testa
+// - Corpo de aranha com 8 patas articuladas (3 juntas cada) e abdômen que PULSA
+//   como um coração (batida dupla) com veias e marca de ampulheta brilhando
+// - atualizar(dt, andando): respiração, pulsação, cabelo, marcha das 8 patas
+// - dispararAtaque(tipo?): alterna 'area' (empina e crava as patas no chão) e
+//   'teia' (lança uma bola de teia com as mãos)
+//   opts.aoAtaque({ tipo, origem, alvo, raio }) no impacto (coordenadas do mundo)
+// ============================================================================
+const PALETA_ARANHA = {
+  umbra: { veia: 0xc070ff, veiaEm: 0x8a1cff, olho: 0xff5af0, olhoEm: 0xd010c8, quitina: 0x5a4478, quitinaEm: 0x2a0c48, trim: 0xb89048, labios: 0x6a1040 },
+  solaris: { veia: 0xff8a30, veiaEm: 0xff3a08, olho: 0xffd040, olhoEm: 0xff7a00, quitina: 0x784030, quitinaEm: 0x401204, trim: 0xe0b050, labios: 0x8a1418 },
+  neutro: { veia: 0xf0c456, veiaEm: 0xb88218, olho: 0xfff0b0, olhoEm: 0xd8a020, quitina: 0x6a5a4a, quitinaEm: 0x2a1e10, trim: 0xf0c456, labios: 0x7a2030 },
+};
+
+export function criarBossAranha(opts = {}) {
+  const ESCALA = opts.escala ?? 2.4;
+  let pal = PALETA_ARANHA[opts.faccao] || PALETA_ARANHA.umbra;
+  const root = new THREE.Group();
+  root.name = 'boss_aranha';
+
+  // ---------- Materiais ----------
+  const matQuitina = matPS1(pal.quitina, 'cristal_armadura', { emissive: pal.quitinaEm, emissiveIntensity: 0.6 });
+  const matQuitinaEsc = matPS1(0x2e2238, 'cristal_armadura', { emissive: 0x140820, emissiveIntensity: 0.5 });
+  const matPele = matPS1(0xe6c4b8, 'pele', { emissive: 0x3a2020, emissiveIntensity: 0.35 });
+  const matCorpete = matPS1(0x4a2a60, 'couro', { emissive: 0x1a0828, emissiveIntensity: 0.4 });
+  const matOuro = matPS1(pal.trim, 'metal', { emissive: 0x3a2404, emissiveIntensity: 0.5 });
+  const matCabelo = matPS1(0x2a1c3a, 'tecido', { emissive: 0x100818, emissiveIntensity: 0.4 });
+  const matVeia = matPS1(pal.veia, 'ruido', { semTextura: true, emissive: pal.veiaEm, emissiveIntensity: 2.4 });
+  const matOlho = matPS1(pal.olho, 'ruido', { semTextura: true, emissive: pal.olhoEm, emissiveIntensity: 2.6 });
+  const matLabios = matPS1(pal.labios, 'ruido', { semTextura: true });
+  const matSeda = matPS1(0xd8d0e8, 'tecido', { emissive: 0x2a2440, emissiveIntensity: 0.4, doubleSide: true });
+
+  const sombra = criarSombra(0.95 * ESCALA * 0.62);
+  sombra.scale.z = 1.3;
+  root.add(sombra);
+
+  const corpo = new THREE.Group();
+  corpo.scale.setScalar(ESCALA);
+  root.add(corpo);
+  const raiz = new THREE.Group(); // sobe/desce e inclina (empinar no ataque)
+  raiz.position.y = 0;
+  corpo.add(raiz);
+
+  // ---------- Cefalotórax ----------
+  const cefalo = meshPS1(new THREE.SphereGeometry(1, 8, 6), matQuitina, 0.3);
+  cefalo.scale.set(0.4, 0.24, 0.5);
+  cefalo.position.set(0, 0.56, 0.12);
+  raiz.add(cefalo);
+  // Placas de quitina em cima
+  for (let i = 0; i < 3; i++) {
+    const placa = meshPS1(new THREE.BoxGeometry(0.34 - i * 0.07, 0.04, 0.16), matQuitinaEsc, 0.2);
+    placa.position.set(0, 0.77 - i * 0.015, 0.22 - i * 0.18);
+    placa.rotation.x = -0.12 + i * 0.12;
+    raiz.add(placa);
+  }
+
+  // ---------- Abdômen pulsante ----------
+  const abdomenPivo = new THREE.Group();
+  abdomenPivo.position.set(0, 0.66, -0.3);
+  raiz.add(abdomenPivo);
+  const abdomen = new THREE.Group();
+  abdomen.position.set(0, 0.12, -0.5);
+  abdomenPivo.add(abdomen);
+  const bolsa = meshPS1(new THREE.SphereGeometry(1, 10, 8), matQuitina, 0.35);
+  bolsa.scale.set(0.46, 0.4, 0.6);
+  abdomen.add(bolsa);
+  // Veias: anéis parciais em volta do abdômen
+  const veias = [];
+  for (let i = 0; i < 5; i++) {
+    const z = -0.42 + i * 0.2;
+    const k = Math.sqrt(Math.max(0, 1 - (z / 0.6) ** 2));
+    const veia = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 3, 14, Math.PI * 1.25), matVeia);
+    veia.scale.set(0.47 * k, 0.41 * k, 1);
+    veia.position.z = z;
+    veia.rotation.z = Math.PI * 1.875 - Math.PI * 0.5;
+    abdomen.add(veia);
+    veias.push(veia);
+  }
+  // Veia central ao longo do dorso
+  const dorsal = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 1.0), matVeia);
+  dorsal.position.set(0, 0.4, 0);
+  abdomen.add(dorsal);
+  // Marca de ampulheta brilhante nas costas
+  const ampulheta = new THREE.Group();
+  ampulheta.position.set(0, 0.3, -0.38);
+  ampulheta.rotation.x = -0.75;
+  for (const s of [1, -1]) {
+    const tri = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.14, 3), matVeia);
+    tri.position.y = s * 0.07;
+    tri.rotation.z = s > 0 ? Math.PI : 0;
+    ampulheta.add(tri);
+  }
+  abdomen.add(ampulheta);
+  // Espinhos no dorso + fiandeiras na ponta
+  for (let i = 0; i < 5; i++) {
+    const esp = meshPS1(new THREE.ConeGeometry(0.035, 0.16, 4), matQuitinaEsc, 0.1);
+    const z = 0.36 - i * 0.18;
+    esp.position.set(0, 0.38 * Math.sqrt(Math.max(0.15, 1 - (z / 0.6) ** 2)) + 0.05, z);
+    esp.rotation.x = -0.35;
+    abdomen.add(esp);
+  }
+  for (const lx of [-0.06, 0.06]) {
+    const fi = meshPS1(new THREE.ConeGeometry(0.03, 0.12, 4), matQuitinaEsc, 0.1);
+    fi.position.set(lx, -0.08, -0.62);
+    fi.rotation.x = -Math.PI / 2 - 0.4;
+    abdomen.add(fi);
+  }
+  const luzAbdomen = new THREE.PointLight(pal.veia, 2.2, 3.0 * ESCALA, 1.4);
+  luzAbdomen.position.set(0, 0.5, 0);
+  abdomen.add(luzAbdomen);
+
+  // ---------- 8 patas articuladas ----------
+  const patas = [];
+  const ANG = [-0.95, -0.35, 0.25, 0.85]; // da frente pra trás (lado direito)
+  const ZS = [0.32, 0.18, 0.04, -0.1];
+  const geoFemur = new THREE.CylinderGeometry(0.035, 0.05, 1, 5).rotateZ(-Math.PI / 2).translate(0.5, 0, 0);
+  const geoTibia = new THREE.CylinderGeometry(0.02, 0.035, 1, 5).rotateZ(-Math.PI / 2).translate(0.5, 0, 0);
+  for (const lado of [1, -1]) {
+    for (let i = 0; i < 4; i++) {
+      const quadril = new THREE.Group();
+      quadril.position.set(lado * 0.28, 0.55, ZS[i]);
+      const angBase = lado > 0 ? ANG[i] : Math.PI - ANG[i];
+      quadril.rotation.y = angBase;
+      raiz.add(quadril);
+      const elev = new THREE.Group();
+      quadril.add(elev);
+      const lenF = 0.6 - Math.abs(i - 1.5) * 0.04;
+      const lenT = 0.86 - Math.abs(i - 1.5) * 0.04;
+      const femur = meshPS1(geoFemur, matQuitina, 0.2);
+      femur.scale.set(lenF, 1, 1);
+      elev.add(femur);
+      const joelho = new THREE.Group();
+      joelho.position.x = lenF;
+      elev.add(joelho);
+      const bola = meshPS1(new THREE.IcosahedronGeometry(0.055, 0), matQuitinaEsc, 0.1);
+      joelho.add(bola);
+      const espJ = meshPS1(new THREE.ConeGeometry(0.025, 0.14, 4), matQuitinaEsc, 0.08);
+      espJ.position.y = 0.08;
+      joelho.add(espJ);
+      const tibia = meshPS1(geoTibia, matQuitinaEsc, 0.2);
+      tibia.scale.set(lenT, 1, 1);
+      joelho.add(tibia);
+      // Faixa de veia brilhando na tíbia
+      const faixa = new THREE.Mesh(new THREE.BoxGeometry(lenT * 0.5, 0.012, 0.012), matVeia);
+      faixa.position.set(lenT * 0.4, 0.028, 0);
+      joelho.add(faixa);
+      const pe = new THREE.Group();
+      pe.position.x = lenT;
+      joelho.add(pe);
+      const garra = meshPS1(new THREE.ConeGeometry(0.022, 0.16, 4), matOuro, 0.06);
+      garra.rotation.z = Math.PI / 2 + 0.9;
+      garra.position.set(0.04, -0.05, 0);
+      pe.add(garra);
+      patas.push({ lado, i, quadril, elev, joelho, pe, angBase, grupoA: (i + (lado > 0 ? 0 : 1)) % 2 === 0, fase: i * 0.9 + (lado > 0 ? 0 : 0.4) });
+    }
+  }
+
+  // Quelíceras/presas na frente do cefalotórax
+  for (const lx of [-0.07, 0.07]) {
+    const presa = meshPS1(new THREE.ConeGeometry(0.03, 0.16, 4), matOuro, 0.06);
+    presa.position.set(lx, 0.44, 0.58);
+    presa.rotation.x = Math.PI + 0.5;
+    raiz.add(presa);
+  }
+
+  // ---------- Tronco feminino ----------
+  const tronco = new THREE.Group();
+  tronco.position.set(0, 0.7, 0.44);
+  raiz.add(tronco);
+  // Junção quitina → quadril
+  const juncao = meshPS1(new THREE.CylinderGeometry(0.15, 0.22, 0.18, 8), matQuitina, 0.2);
+  juncao.position.y = 0.05;
+  tronco.add(juncao);
+  const cinturaG = new THREE.Group();
+  cinturaG.position.y = 0.14;
+  tronco.add(cinturaG);
+  const cintura = meshPS1(new THREE.CylinderGeometry(0.105, 0.15, 0.2, 8), matCorpete, 0.2);
+  cintura.position.y = 0.08;
+  cinturaG.add(cintura);
+  const peito = new THREE.Group(); // respira
+  peito.position.y = 0.27;
+  cinturaG.add(peito);
+  const torax = meshPS1(new THREE.CylinderGeometry(0.15, 0.11, 0.24, 8), matCorpete, 0.2);
+  peito.add(torax);
+  // Busto coberto pelo corpete de quitina (elegante, sem nudez)
+  for (const lx of [-0.065, 0.065]) {
+    const taca = meshPS1(new THREE.SphereGeometry(0.075, 7, 5), matQuitina, 0.12);
+    taca.scale.set(1, 0.9, 0.8);
+    taca.position.set(lx, 0.04, 0.09);
+    peito.add(taca);
+  }
+  // Filigrana dourada do espartilho
+  const decote = meshPS1(new THREE.TorusGeometry(0.15, 0.01, 3, 12, Math.PI), matOuro, 0.08);
+  decote.position.set(0, 0.06, 0.02);
+  decote.rotation.set(-0.15, 0, Math.PI);
+  peito.add(decote);
+  for (let i = 0; i < 4; i++) {
+    const laco = meshPS1(new THREE.BoxGeometry(0.1 - i * 0.012, 0.012, 0.01), matOuro, 0.06);
+    laco.position.set(0, -0.08 - i * 0.05, 0.13 - i * 0.004);
+    peito.add(laco);
+  }
+  const gema = new THREE.Mesh(new THREE.OctahedronGeometry(0.03, 0), matVeia);
+  gema.position.set(0, 0.02, 0.165);
+  peito.add(gema);
+  // Gola em leque de espinhos de quitina atrás do pescoço
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 8 - 0.5) * 2.4;
+    const esp = meshPS1(new THREE.ConeGeometry(0.022, 0.28 - Math.abs(i - 4) * 0.025, 4), i % 2 ? matQuitinaEsc : matQuitina, 0.08);
+    esp.position.set(Math.sin(a) * 0.13, 0.2 + Math.cos(a) * 0.08, -0.07);
+    esp.rotation.z = -a * 0.85;
+    esp.rotation.x = -0.35;
+    peito.add(esp);
+  }
+  // Ombros e pescoço
+  const ombros = meshPS1(new THREE.BoxGeometry(0.32, 0.05, 0.12), matPele, 0.12);
+  ombros.position.y = 0.13;
+  peito.add(ombros);
+  const pescoco = meshPS1(new THREE.CylinderGeometry(0.035, 0.045, 0.1, 6), matPele, 0.1);
+  pescoco.position.y = 0.2;
+  peito.add(pescoco);
+  const colar = meshPS1(new THREE.TorusGeometry(0.048, 0.01, 3, 10), matOuro, 0.06);
+  colar.position.y = 0.19;
+  colar.rotation.x = Math.PI / 2;
+  peito.add(colar);
+
+  // ---------- Cabeça ----------
+  const cabeca = new THREE.Group();
+  cabeca.position.y = 0.33;
+  peito.add(cabeca);
+  const rosto = meshPS1(new THREE.SphereGeometry(0.085, 8, 6), matPele, 0.1);
+  rosto.scale.set(0.92, 1.12, 0.95);
+  cabeca.add(rosto);
+  const queixo = meshPS1(new THREE.ConeGeometry(0.05, 0.06, 6), matPele, 0.06);
+  queixo.position.set(0, -0.085, 0.02);
+  queixo.rotation.x = Math.PI;
+  cabeca.add(queixo);
+  for (const lx of [-0.032, 0.032]) {
+    const olho = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.013, 0.01), matOlho);
+    olho.position.set(lx, 0.008, 0.08);
+    olho.rotation.z = lx > 0 ? -0.18 : 0.18;
+    cabeca.add(olho);
+  }
+  // 4 olhinhos de aranha na testa
+  for (let i = 0; i < 4; i++) {
+    const o = new THREE.Mesh(new THREE.OctahedronGeometry(0.008, 0), matOlho);
+    o.position.set((i - 1.5) * 0.02, 0.055 - Math.abs(i - 1.5) * 0.006, 0.074);
+    cabeca.add(o);
+  }
+  const boca = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.008, 0.01), matLabios);
+  boca.position.set(0, -0.045, 0.078);
+  cabeca.add(boca);
+  const luzOlhos = new THREE.PointLight(pal.olho, 1.0, 1.2 * ESCALA, 1.6);
+  luzOlhos.position.set(0, 0.02, 0.2);
+  cabeca.add(luzOlhos);
+
+  // Cabelo longo: calota + mechas que balançam
+  const calota = meshPS1(new THREE.SphereGeometry(0.095, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.62), matCabelo, 0.1);
+  calota.position.set(0, 0.012, -0.008);
+  cabeca.add(calota);
+  const mechas = [];
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 8 - 0.5) * Math.PI * 1.15; // arco por trás da cabeça, de uma orelha à outra
+    const pivo = new THREE.Group();
+    pivo.position.set(Math.sin(a) * 0.088, 0.02, -Math.cos(a) * 0.088);
+    const comp = 0.36 + (i % 3) * 0.06 - Math.abs(i - 4) * 0.015;
+    const mecha = meshPS1(new THREE.BoxGeometry(0.04, comp, 0.02), matCabelo, 0.08);
+    mecha.position.y = -comp / 2;
+    pivo.add(mecha);
+    pivo.rotation.y = -a;
+    cabeca.add(pivo);
+    mechas.push({ pivo, fase: i * 0.6 });
+  }
+  // Tiara de chifres de quitina curvados pra trás
+  const tiara = new THREE.Group();
+  tiara.position.y = 0.075;
+  cabeca.add(tiara);
+  const aroTiara = meshPS1(new THREE.TorusGeometry(0.075, 0.008, 3, 12, Math.PI), matOuro, 0.05);
+  aroTiara.rotation.set(-Math.PI / 2 + 0.3, 0, 0);
+  tiara.add(aroTiara);
+  for (const lx of [-1, 1]) {
+    for (let k = 0; k < 3; k++) {
+      const chifre = meshPS1(new THREE.ConeGeometry(0.018 - k * 0.003, 0.2 - k * 0.04, 4), matQuitinaEsc, 0.06);
+      chifre.position.set(lx * (0.04 + k * 0.022), 0.06 - k * 0.012, -0.02 - k * 0.012);
+      chifre.rotation.set(-0.55 - k * 0.15, 0, -lx * (0.25 + k * 0.2));
+      tiara.add(chifre);
+    }
+  }
+  const gemaTiara = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), matVeia);
+  gemaTiara.position.set(0, 0.012, 0.07);
+  tiara.add(gemaTiara);
+
+  // ---------- Braços com manoplas-garra ----------
+  function criarBraco(lado) {
+    const ombro = new THREE.Group();
+    ombro.position.set(lado * 0.16, 0.12, 0);
+    peito.add(ombro);
+    const ombreira = meshPS1(new THREE.SphereGeometry(0.05, 6, 4, 0, Math.PI * 2, 0, Math.PI / 2), matQuitina, 0.06);
+    ombreira.scale.set(1.2, 0.8, 1);
+    ombro.add(ombreira);
+    const espO = meshPS1(new THREE.ConeGeometry(0.014, 0.1, 4), matQuitinaEsc, 0.04);
+    espO.position.set(lado * 0.03, 0.05, 0);
+    espO.rotation.z = -lado * 0.6;
+    ombro.add(espO);
+    const braco = meshPS1(new THREE.CylinderGeometry(0.026, 0.022, 0.2, 6), matPele, 0.06);
+    braco.position.y = -0.11;
+    ombro.add(braco);
+    const cotovelo = new THREE.Group();
+    cotovelo.position.y = -0.21;
+    ombro.add(cotovelo);
+    const manopla = meshPS1(new THREE.CylinderGeometry(0.03, 0.022, 0.2, 6), matQuitina, 0.06);
+    manopla.position.y = -0.1;
+    cotovelo.add(manopla);
+    const veiaB = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.14, 0.008), matVeia);
+    veiaB.position.set(0, -0.1, 0.03);
+    cotovelo.add(veiaB);
+    const mao = new THREE.Group();
+    mao.position.y = -0.21;
+    cotovelo.add(mao);
+    for (let f = 0; f < 4; f++) {
+      const g = meshPS1(new THREE.ConeGeometry(0.007, 0.08, 3), matOuro, 0.03);
+      g.position.set((f - 1.5) * 0.011, -0.04, 0.008);
+      g.rotation.x = Math.PI + 0.25;
+      mao.add(g);
+    }
+    return { ombro, cotovelo, mao };
+  }
+  const bracoD = criarBraco(-1);
+  const bracoE = criarBraco(1);
+
+  // Fios de seda pendurados entre as patas da frente (detalhe)
+  for (const lado of [-1, 1]) {
+    const fio = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.3), matSeda);
+    fio.position.set(lado * 0.36, 0.62, 0.3);
+    fio.rotation.y = lado * 0.9;
+    matSeda.transparent = true;
+    matSeda.opacity = 0.35;
+    raiz.add(fio);
+  }
+
+  // Bola de teia que aparece entre as mãos no ataque
+  const bolaTeia = new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), matSeda);
+  bolaTeia.visible = false;
+  peito.add(bolaTeia);
+
+  // ---------- Facção / olhos ----------
+  function aplicarPaleta() {
+    matQuitina.color.setHex(pal.quitina);
+    matQuitina.emissive.setHex(pal.quitinaEm);
+    matVeia.color.setHex(pal.veia);
+    matVeia.emissive.setHex(pal.veiaEm);
+    matOlho.color.setHex(pal.olho);
+    matOlho.emissive.setHex(pal.olhoEm);
+    matOuro.color.setHex(pal.trim);
+    matLabios.color.setHex(pal.labios);
+    luzAbdomen.color.setHex(pal.veia);
+    luzOlhos.color.setHex(pal.olho);
+  }
+  function setFaccao(id) {
+    pal = PALETA_ARANHA[id] || PALETA_ARANHA.umbra;
+    aplicarPaleta();
+  }
+  function setCorOlhos(modo) {
+    const mapa = { fogo: [0xff8c1a, 0xff4500], roxo: [0xd855ff, 0x9018ff], ciano: [0x4effe0, 0x22ffd8] };
+    const c = mapa[modo] || [pal.olho, pal.olhoEm];
+    matOlho.color.setHex(c[0]);
+    matOlho.emissive.setHex(c[1]);
+    luzOlhos.color.setHex(c[0]);
+  }
+
+  // ---------- Animação ----------
+  const DUR = { area: 1.7, teia: 1.5 };
+  const anim = { t: Math.random() * 10, ataqueT: 0, dur: 1, tipo: 'area', proximo: 'teia', impactou: false };
+  const _v = new THREE.Vector3();
+
+  function dispararAtaque(tipo) {
+    if (anim.ataqueT > 0) return;
+    anim.tipo = tipo || anim.proximo;
+    anim.proximo = anim.tipo === 'area' ? 'teia' : 'area';
+    anim.dur = DUR[anim.tipo] || 1.6;
+    anim.ataqueT = anim.dur;
+    anim.impactou = false;
+  }
+
+  function getPontoMaos(alvo = new THREE.Vector3()) {
+    root.updateMatrixWorld(true);
+    return peito.localToWorld(alvo.set(0, 0.0, 0.32));
+  }
+
+  function impacto() {
+    root.updateMatrixWorld(true);
+    if (anim.tipo === 'area') {
+      const alvo = root.localToWorld(_v.set(0, 0.05, 1.2 * ESCALA)).clone();
+      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'area', origem: alvo.clone(), alvo, raio: 1.3 * ESCALA, faccao: opts.faccao || 'umbra' });
+    } else {
+      const origem = getPontoMaos(new THREE.Vector3());
+      const alvo = root.localToWorld(_v.set(0, 0.05, 3.4 * ESCALA)).clone();
+      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'teia', origem, alvo, raio: 0.9 * ESCALA, faccao: opts.faccao || 'umbra' });
+    }
+  }
+
+  // Batida de coração dupla (tum-tum ... pausa)
+  function batida(t) {
+    const c = (t * 0.95) % 1;
+    const b1 = Math.exp(-((c - 0.08) ** 2) / 0.002);
+    const b2 = Math.exp(-((c - 0.26) ** 2) / 0.003) * 0.7;
+    return b1 + b2;
+  }
+
+  function atualizar(dt, andando = false) {
+    anim.t += dt;
+    const t = anim.t;
+    const pulso = batida(t);
+
+    // Abdômen pulsando + veias acendendo em cada batida
+    abdomen.scale.set(1 + pulso * 0.07, 1 + pulso * 0.09, 1 + pulso * 0.05);
+    abdomenPivo.rotation.x = -0.18 + Math.sin(t * 0.8) * 0.04 + (andando ? Math.sin(t * 7) * 0.03 : 0);
+    abdomenPivo.rotation.y = Math.sin(t * 0.6) * 0.06;
+    matVeia.emissiveIntensity = 1.6 + pulso * 3.2;
+    luzAbdomen.intensity = 0.9 + pulso * 2.2;
+    for (let i = 0; i < veias.length; i++) {
+      veias[i].scale.x = veias[i].scale.y * (0.47 / 0.41) * (1 + pulso * 0.02);
+    }
+
+    // Respiração do tronco, cabelo e cabeça
+    const resp = Math.sin(t * 1.6);
+    peito.scale.set(1 + resp * 0.025, 1 + resp * 0.02, 1 + resp * 0.03);
+    cinturaG.rotation.z = Math.sin(t * 0.7) * 0.06;
+    cinturaG.rotation.x = 0.04 + Math.sin(t * 0.9) * 0.03;
+    cabeca.rotation.y = Math.sin(t * 0.5) * 0.3;
+    cabeca.rotation.z = Math.sin(t * 0.7 + 1) * 0.06;
+    for (const m of mechas) {
+      m.pivo.rotation.x = 0.15 + Math.sin(t * 1.8 + m.fase) * 0.08 + (andando ? 0.2 : 0);
+    }
+    matOlho.emissiveIntensity = 2.2 + Math.sin(t * 3) * 0.5;
+
+    // Braços: pose elegante (uma mão perto do quadril, outra levemente erguida)
+    bracoD.ombro.rotation.set(-0.15 + Math.sin(t * 1.1) * 0.05, 0, 0.35);
+    bracoD.cotovelo.rotation.x = -0.6;
+    bracoE.ombro.rotation.set(-0.45 + Math.sin(t * 1.3 + 1) * 0.07, 0, -0.5);
+    bracoE.cotovelo.rotation.x = -1.2;
+
+    // Corpo: leve balanço; andando sobe e desce com a marcha
+    raiz.position.y = Math.sin(t * 1.6) * 0.01 + (andando ? Math.abs(Math.sin(t * 7)) * 0.025 : 0);
+    raiz.rotation.x = 0;
+    raiz.position.z = 0;
+
+    // Patas: marcha alternada (grupo A e B) ou tremidinhas no idle
+    const vel = 7;
+    for (const p of patas) {
+      let elev = 0.75;
+      let dobra = -1.9;
+      let giro = 0;
+      if (andando) {
+        const fase = t * vel + (p.grupoA ? 0 : Math.PI);
+        const sobe = Math.max(0, Math.sin(fase));
+        elev += sobe * 0.35;
+        dobra += sobe * 0.25;
+        giro = Math.cos(fase) * 0.2;
+      } else {
+        elev += Math.sin(t * 2.3 + p.fase) * 0.02;
+        // Tremidinha aleatória de uma pata de vez em quando
+        if (Math.sin(t * 0.9 + p.fase * 3) > 0.97) elev += 0.1;
+      }
+      p.estado = { elev, dobra, giro };
+    }
+
+    // ---------- Ataques ----------
+    let carga = 0;
+    if (anim.ataqueT > 0) {
+      anim.ataqueT = Math.max(0, anim.ataqueT - dt);
+      const pr = 1 - anim.ataqueT / anim.dur;
+      const ease = (x) => x * x * (3 - 2 * x);
+      if (anim.tipo === 'area') {
+        // Empina nas patas de trás, ergue as da frente e crava no chão
+        let emp = 0;
+        let ergue = 0;
+        if (pr < 0.45) { const k = ease(pr / 0.45); emp = k; ergue = k; carga = k; }
+        else if (pr < 0.58) {
+          const k = ease((pr - 0.45) / 0.13);
+          emp = 1 - k * 1.15; ergue = 1 - k * 1.2; carga = 1;
+          if (k >= 0.95 && !anim.impactou) { anim.impactou = true; impacto(); }
+        } else { const k = ease((pr - 0.58) / 0.42); emp = -0.15 * (1 - k); ergue = -0.2 * (1 - k); carga = 1 - k; }
+        raiz.rotation.x = -emp * 0.42;
+        raiz.position.y += Math.max(0, emp) * 0.18;
+        raiz.position.z = -Math.max(0, emp) * 0.12;
+        for (const p of patas) {
+          if (p.i <= 1) {
+            p.estado.elev += ergue * (p.i === 0 ? 1.25 : 0.8);
+            p.estado.dobra += ergue * 0.9;
+            p.estado.giro += (p.lado > 0 ? -1 : 1) * ergue * 0.25;
+          } else if (p.i === 3) {
+            p.estado.elev -= Math.max(0, emp) * 0.25;
+          }
+        }
+        bracoD.ombro.rotation.x = -0.15 - Math.max(0, ergue) * 1.9;
+        bracoE.ombro.rotation.x = -0.45 - Math.max(0, ergue) * 1.6;
+        bracoD.ombro.rotation.z = 0.35 + Math.max(0, ergue) * 0.3;
+        bracoE.ombro.rotation.z = -0.5 - Math.max(0, ergue) * 0.1;
+        cabeca.rotation.x = -Math.max(0, ergue) * 0.25;
+      } else {
+        // Teia: junta as mãos na frente do peito, carrega a bola e arremessa
+        if (pr < 0.5) {
+          const k = ease(pr / 0.5);
+          carga = k;
+          bracoD.ombro.rotation.set(-0.15 - k * 1.1, 0, 0.35 - k * 0.65);
+          bracoE.ombro.rotation.set(-0.45 - k * 0.8, 0, -0.5 + k * 0.8);
+          bracoD.cotovelo.rotation.x = -0.6 - k * 0.6;
+          bracoE.cotovelo.rotation.x = -1.2;
+          cinturaG.rotation.x = -k * 0.15;
+          bolaTeia.visible = true;
+          bolaTeia.position.set(0, 0.0, 0.2);
+          bolaTeia.scale.setScalar(0.3 + k * 1.2);
+          bolaTeia.rotation.y = t * 6;
+        } else if (pr < 0.62) {
+          const k = ease((pr - 0.5) / 0.12);
+          carga = 1;
+          bracoD.ombro.rotation.set(-1.25 - k * 0.35, 0, -0.3);
+          bracoE.ombro.rotation.set(-1.25 - k * 0.35, 0, 0.3);
+          bracoD.cotovelo.rotation.x = -1.2 + k * 1.1;
+          bracoE.cotovelo.rotation.x = -1.2 + k * 1.1;
+          cinturaG.rotation.x = -0.15 + k * 0.45;
+          bolaTeia.visible = false;
+          if (k >= 0.6 && !anim.impactou) { anim.impactou = true; impacto(); }
+        } else {
+          const k = ease((pr - 0.62) / 0.38);
+          carga = 1 - k;
+          bracoD.ombro.rotation.set(-1.6 + k * 1.45, 0, -0.3 + k * 0.65);
+          bracoE.ombro.rotation.set(-1.6 + k * 1.15, 0, 0.3 - k * 0.8);
+          bracoD.cotovelo.rotation.x = -0.1 - k * 0.5;
+          bracoE.cotovelo.rotation.x = -0.1 - k * 1.1;
+          cinturaG.rotation.x = 0.3 * (1 - k);
+        }
+        // Abdômen se ergue durante o ataque
+        abdomenPivo.rotation.x -= carga * 0.35;
+      }
+    } else {
+      bolaTeia.visible = false;
+    }
+    matVeia.emissiveIntensity += carga * 2.0;
+    matOlho.emissiveIntensity += carga * 2.5;
+    luzOlhos.intensity = 0.6 + carga * 1.6;
+
+    for (const p of patas) {
+      p.elev.rotation.z = p.estado.elev;
+      p.joelho.rotation.z = p.estado.dobra;
+      p.quadril.rotation.y = p.angBase + (p.lado > 0 ? p.estado.giro : -p.estado.giro);
+    }
+  }
+
+  aplicarPaleta();
+  if (opts.corOlhos) setCorOlhos(opts.corOlhos);
+
+  return {
+    root,
+    id: 'boss_aranha',
+    ehBoss: true,
+    escala: ESCALA,
+    alturaFoco: 1.25 * ESCALA,
+    // Enquadramentos de câmera da vitrine (em metros, já na escala final)
+    focos: {
+      corpo: { dist: 3.3 * ESCALA, y: 0.75 * ESCALA, x: 0 },
+      rosto: { dist: 0.65 * ESCALA, y: 1.64 * ESCALA, x: 0 },
+      arma: { dist: 1.9 * ESCALA, y: 0.75 * ESCALA, x: 0 },
+    },
+    slots: { cabeca, maoD: bracoD.mao, maoE: bracoE.mao, tronco },
+    atualizar,
+    dispararAtaque,
+    dispararAcao: () => dispararAtaque(),
+    getPontoMaos,
+    setAoAtaque: (fn) => { opts.aoAtaque = fn; },
+    setFaccao,
+    setCorOlhos,
+    setChapeu: () => {},
+    setArma: () => {},
+    setEscudo: () => {},
+  };
+}
+
 // Factory unificada de skins
 export function criarSkin(id = 'esqueleto', opts = {}) {
   switch (id) {
+    case 'boss_aranha': return criarBossAranha(opts);
     case 'boss_lich': return criarBossLich(opts);
     case 'prefeito': return criarPrefeito(opts);
     case 'espectro': return criarSkinEspectro(opts);

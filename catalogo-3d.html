@@ -683,6 +683,14 @@
       estado.foco = modo;
       marcarAtivo('[data-foco]', 'foco', modo);
       const boss = skinAtual && skinAtual.ehBoss;
+      // Boss com enquadramentos próprios (ex: Rainha Tecelã, que é mais larga que alta)
+      if (boss && skinAtual.focos) {
+        const f = skinAtual.focos[modo] || skinAtual.focos.corpo;
+        camDistAlvo = f.dist * (estado.cena === 'entrada' && modo === 'corpo' ? 1.15 : 1);
+        camAlvoY = f.y;
+        camAlvoX = f.x || 0;
+        return;
+      }
       if (boss) {
         const e = skinAtual.escala;
         if (modo === 'rosto') { camDistAlvo = 1.5 * e; camAlvoY = 1.98 * e; camAlvoX = 0; }
@@ -841,6 +849,12 @@
       if (ev.tipo === 'area') {
         fx.ondaArea(ev.alvo, ev.raio, f);
         ps1.flash(f === 'solaris' ? 0xffa040 : 0xa46cff, 0.35);
+      } else if (ev.tipo === 'teia') {
+        fx.projetil(ev.origem, ev.alvo, 'teia', {
+          tamanho: 1.6,
+          velocidade: 13,
+          aoAcertar: (p) => fx.teiaChao(p, ev.raio * 1.4),
+        });
       } else {
         fx.raioArcano(ev.origem, ev.alvo, f, 0.55, 0.22);
         fx.explosaoMagica(ev.alvo, f, 1.4);

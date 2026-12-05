@@ -19,6 +19,8 @@ const CORES = {
   solaris: { nucleo: 0xfff0b0, cor: 0xff8a20, fim: 0xff2a00, luz: 0xff7a20 },
   umbra: { nucleo: 0xe8d8ff, cor: 0x9a5cff, fim: 0x2a8cff, luz: 0x8a4cff },
   neutro: { nucleo: 0xffffff, cor: 0xf0c456, fim: 0xffa020, luz: 0xf0c456 },
+  teia: { nucleo: 0xffffff, cor: 0xd8d0ff, fim: 0x8a7cff, luz: 0xc8c0ff },
+  veneno: { nucleo: 0xe8ffb0, cor: 0x8aff3a, fim: 0x1a8a2a, luz: 0x8aff3a },
 };
 const corDe = (f) => CORES[f] || CORES.umbra;
 
@@ -379,6 +381,56 @@ export function criarVFX3D(opcoes = {}) {
     });
   }
 
+  /**
+   * Teia grudada no chão: raios + anéis em espiral que aparecem rápido e somem devagar.
+   */
+  function teiaChao(pos, raio = 2) {
+    const pts = [];
+    const nRaios = 12;
+    for (let i = 0; i < nRaios; i++) {
+      const a = (i / nRaios) * Math.PI * 2;
+      pts.push(0, 0, 0, Math.cos(a), 0, Math.sin(a));
+    }
+    for (let anel = 1; anel <= 5; anel++) {
+      const r = anel / 5.4;
+      for (let i = 0; i < nRaios; i++) {
+        const a0 = (i / nRaios) * Math.PI * 2;
+        const a1 = ((i + 1) / nRaios) * Math.PI * 2;
+        const s = 0.92; // fio "cede" entre os raios
+        pts.push(Math.cos(a0) * r, 0, Math.sin(a0) * r, Math.cos((a0 + a1) / 2) * r * s, 0, Math.sin((a0 + a1) / 2) * r * s);
+        pts.push(Math.cos((a0 + a1) / 2) * r * s, 0, Math.sin((a0 + a1) / 2) * r * s, Math.cos(a1) * r, 0, Math.sin(a1) * r);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0xe8e0ff, transparent: true, opacity: 0, depthWrite: false });
+    const teia = new THREE.LineSegments(geo, mat);
+    teia.position.set(pos.x, chaoY + 0.04, pos.z);
+    teia.rotation.y = Math.random() * Math.PI;
+    grupo.add(teia);
+    base.emitir(40, {
+      x: pos.x, y: chaoY + 0.3, z: pos.z, esfera: [1.5, 3.5], esferaCima: true,
+      vida: [0.5, 1.0], tam: [0.05, 0.09], tamFim: 0, cor: 0xffffff, corFim: 0xb8a8ff,
+      intensidade: 2.2, gravidade: 5, arrasto: 1.5,
+    });
+    let t = 0;
+    const DUR = 3.2;
+    adicionar({
+      atualizar(dt) {
+        t += dt;
+        const abre = Math.min(1, t / 0.18);
+        teia.scale.setScalar(raio * (0.3 + abre * 0.7));
+        mat.opacity = t < DUR - 1 ? 0.85 * abre : 0.85 * Math.max(0, (DUR - t));
+        return t < DUR;
+      },
+      descartar() {
+        grupo.remove(teia);
+        geo.dispose();
+        mat.dispose();
+      },
+    });
+  }
+
   // ===================================================================
   // 3) POEIRA & PEDRAS VOANDO (construção / Muralha desabando)
   // ===================================================================
@@ -571,6 +623,7 @@ export function criarVFX3D(opcoes = {}) {
     explosaoMagica,
     raioArcano,
     ondaArea,
+    teiaChao,
     pedrasVoando,
     ambiente,
     chamas,
