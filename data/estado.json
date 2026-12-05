@@ -1,0 +1,115 @@
+{
+  "moradores": {
+    "@xan_mp": {
+      "arroba": "@xan_mp",
+      "faccao": "solaris",
+      "lote": 0,
+      "loteLocal": 0,
+      "nivel": 1,
+      "classe": "mago",
+      "casaNivel": 1,
+      "nivelCasa": 1,
+      "skin": "normal",
+      "pet": "nenhum",
+      "trabalho": "fazendeiro",
+      "faseRotina": "manha",
+      "pos": {
+        "x": -7.66,
+        "y": 0,
+        "z": -9.47
+      },
+      "avatar": {
+        "sexo": "M",
+        "skin": "normal",
+        "pele": 13804678,
+        "cabeloEstilo": "longo",
+        "barbaEstilo": "nenhuma",
+        "cabeloCor": 14210250,
+        "roupaCor": 10392188,
+        "capa": "nenhuma",
+        "aura": "nenhuma",
+        "pet": "nenhum"
+      },
+      "atualizadoEm": 1796452338900
+    }
+  },
+  "chats": {
+    "global": [
+      {
+        "id": "seed_g1",
+        "canal": "global",
+        "faccao": "solaris",
+        "arroba": "@prefeito",
+        "nivel": 10,
+        "classe": "guerreiro",
+        "texto": "Muralha de pé! Treinem na Escola que domingo às 20h a Guerra começa!",
+        "hora": "09:00"
+      },
+      {
+        "id": "seed_g2",
+        "canal": "global",
+        "faccao": "umbra",
+        "arroba": "@kauan_umbra",
+        "nivel": 4,
+        "classe": "mago",
+        "texto": "Alguém mais upando pra pegar Nv.10 antes da Muralha cair?",
+        "hora": "09:04"
+      },
+      {
+        "id": "seed_g3",
+        "canal": "global",
+        "faccao": "solaris",
+        "arroba": "@bia.forja",
+        "nivel": 7,
+        "classe": "guerreiro",
+        "texto": "Evoluí minha cabana pra Casa de Pedra! Bora Solaris!",
+        "hora": "09:08"
+      }
+    ],
+    "solaris": [
+      {
+        "id": "seed_s1",
+        "canal": "cla",
+        "faccao": "solaris",
+        "arroba": "@bia.forja",
+        "nivel": 7,
+        "classe": "guerreiro",
+        "texto": "Time Solaris: foquem na Oficina pra subir a torre rápido!",
+        "hora": "09:10"
+      },
+      {
+        "id": "seed_s2",
+        "canal": "cla",
+        "faccao": "solaris",
+        "arroba": "@leo_sol",
+        "nivel": 10,
+        "classe": "mago",
+        "texto": "Magia arcana pronta! Domingo a Prefeitura será nossa!",
+        "hora": "09:12"
+      }
+    ],
+    "umbra": [
+      {
+        "id": "seed_u1",
+        "canal": "cla",
+        "faccao": "umbra",
+        "arroba": "@kauan_umbra",
+        "nivel": 4,
+        "classe": "mago",
+        "texto": "Umbra reunida! Quem tá na Mina garantindo cristal pro clã?",
+        "hora": "09:11"
+      },
+      {
+        "id": "seed_u2",
+        "canal": "cla",
+        "faccao": "umbra",
+        "arroba": "@nyx.sombra",
+        "nivel": 10,
+        "classe": "guerreiro",
+        "texto": "Tropa Nv.10 pronta pra invadir o centro no domingo!",
+        "hora": "09:14"
+      }
+    ]
+  },
+  "atualizadoEm": 1796452339512
+}
