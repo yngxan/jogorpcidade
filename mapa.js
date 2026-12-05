@@ -57,8 +57,15 @@ function criarTelhadoDuasAguas(largura, profundidade, altura, matTelhado, matFro
   return g;
 }
 
-export function criarMapaMuralha() {
+export function criarMapaMuralha(opcoes = {}) {
   const grupo = new THREE.Group();
+  // VFX (partículas) opcional, injetado pelo main.js
+  const vfx = opcoes.vfx || null;
+  // Callback de eventos visuais pro main.js (tremer câmera, flash, onda...)
+  const aoEvento = typeof opcoes.aoEvento === 'function' ? opcoes.aoEvento : () => {};
+  if (vfx) grupo.add(vfx.grupo);
+  const posLanternas = [];
+  const fogosEscola = [];
 
   // Materiais ricos PS1 HD
   const matGramaSol = matPS1(0x4b5c34, 'chao_pedra');
@@ -152,6 +159,7 @@ export function criarMapaMuralha() {
       const lant = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.28, 0.20), matLanterna);
       lant.position.set(0, 2.24, -0.34);
       poste.add(haste, braco, lant);
+      posLanternas.push({ x: lado * px, y: 2.24, z: 1.85 - 0.34 });
       grupo.add(poste);
     }
   }
@@ -159,17 +167,17 @@ export function criarMapaMuralha() {
   // =======================================================
   // 2. ILUMINAÇÃO ESTILO RAYTRACING (SOMBRAS SUAVES + GI)
   // =======================================================
-  const lua = new THREE.Mesh(new THREE.CircleGeometry(2.8, 12), new THREE.MeshBasicMaterial({ color: 0xe8f0ff }));
+  const lua = new THREE.Mesh(new THREE.CircleGeometry(2.8, 12), new THREE.MeshBasicMaterial({ color: 0xe8f0ff, transparent: true, fog: false }));
   lua.position.set(-14, 22, -38);
   lua.visible = false;
   grupo.add(lua);
 
-  const sol = new THREE.Mesh(new THREE.CircleGeometry(3.2, 12), new THREE.MeshBasicMaterial({ color: 0xffe896 }));
+  const sol = new THREE.Mesh(new THREE.CircleGeometry(3.2, 12), new THREE.MeshBasicMaterial({ color: 0xffe896, transparent: true, fog: false }));
   sol.position.set(16, 24, -40);
   grupo.add(sol);
 
   const estrelasGrupo = new THREE.Group();
-  const matEstrela = new THREE.MeshBasicMaterial({ color: 0xdce6ff });
+  const matEstrela = new THREE.MeshBasicMaterial({ color: 0xdce6ff, transparent: true, opacity: 0, fog: false });
   for (let i = 0; i < 55; i++) {
     const e = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), matEstrela);
     const ang = (i / 55) * Math.PI * 2;
@@ -409,6 +417,7 @@ export function criarMapaMuralha() {
     ch.position.set(0, 0.56, 1.4);
     esc.add(ch);
     chamas.push(ch);
+    fogosEscola.push({ x: cx, y: 0.78, z: cz + 1.4, sol: isSol });
 
     const luz = new THREE.PointLight(isSol ? 0xff8828 : 0x44ffd8, 2.0, 16, 1.4);
     luz.position.set(cx, 2.0, cz + 1.4);
@@ -740,7 +749,7 @@ export function criarMapaMuralha() {
 
   function selecionarPorRay(raycaster) {
     const hits = raycaster.intersectObjects(alvosClick, false);
-    if (hits.length > 0) return hits[0].object.userData;
+    if (hits.length > 0) return { ...hits[0].object.userData, ponto: hits[0].point.clone() };
     return null;
   }
 
@@ -1098,35 +1107,118 @@ export function criarMapaMuralha() {
   }
   aplicarCorPrefeitura('neutro');
 
-  function setPeriodo(periodo, cenaRef) {
-    if (cenaRef && cenaRef !== false) cenaVinculada = cenaRef;
-    estado.periodo = periodo;
-    const isDia = periodo === 'dia';
-    lua.visible = !isDia;
-    estrelasGrupo.visible = !isDia;
-    sol.visible = isDia;
-    luzSolDia.intensity = isDia ? 2.55 : 0.0;
-    luzBounce.intensity = isDia ? 0.78 : 0.25;
-    luzLuaNoite.intensity = isDia ? 0.0 : 1.15;
-    matJanela.emissiveIntensity = isDia ? 0.35 : 1.7;
-    for (const l of luzesFogo) l.intensity = isDia ? 2.0 : 5.8;
-    const alvoCena = cenaRef === false ? null : (cenaRef || cenaVinculada);
-    if (alvoCena) {
-      alvoCena.background.setHex(isDia ? 0x6ea6dc : 0x100d22);
+  // ===== CICLO DIA / TARDE / NOITE COM TRANSIÇÃO SUAVE =====
+  const C = (h) => new THREE.Color(h);
+  const PRESETS_LUZ = {
+    manha: {
+      ceu: C(0x6ea6dc), nevoa: C(0x8ec0e8), perto: 66, longe: 185,
+      sol: 2.55, corSol: C(0xfff2d8), posSol: new THREE.Vector3(22, 34, 18),
+      bounce: 0.78, corBounce: C(0x88bcff), lua: 0.0,
+      janela: 0.35, fogo: 2.0, discoSol: 1, discoLua: 0, estrelas: 0,
+      corDiscoSol: C(0xffe896), posDiscoSol: new THREE.Vector3(16, 24, -40),
+      bloom: 0.45, saturacao: 1.0, vinheta: 0.22,
+    },
+    tarde: {
+      ceu: C(0xd98c62), nevoa: C(0xe6a77a), perto: 52, longe: 165,
+      sol: 2.1, corSol: C(0xffb06a), posSol: new THREE.Vector3(34, 13, 6),
+      bounce: 0.55, corBounce: C(0x9a7cff), lua: 0.0,
+      janela: 0.95, fogo: 3.2, discoSol: 1, discoLua: 0.25, estrelas: 0,
+      corDiscoSol: C(0xff9a4a), posDiscoSol: new THREE.Vector3(28, 9, -36),
+      bloom: 0.7, saturacao: 1.12, vinheta: 0.32,
+    },
+    noite: {
+      ceu: C(0x100d22), nevoa: C(0x15112c), perto: 36, longe: 98,
+      sol: 0.0, corSol: C(0xff8a50), posSol: new THREE.Vector3(36, 4, 0),
+      bounce: 0.25, corBounce: C(0x5a6cff), lua: 1.15,
+      janela: 1.7, fogo: 5.8, discoSol: 0, discoLua: 1, estrelas: 1,
+      corDiscoSol: C(0xff6a30), posDiscoSol: new THREE.Vector3(30, 2, -34),
+      bloom: 1.05, saturacao: 0.92, vinheta: 0.48,
+    },
+  };
+  // Estado de luz atual (interpolado a cada frame em direção ao alvo)
+  const luzAtual = {};
+  for (const [k, v] of Object.entries(PRESETS_LUZ.manha)) luzAtual[k] = v && v.clone ? v.clone() : v;
+  let luzAlvo = PRESETS_LUZ.manha;
+
+  function aplicarLuz() {
+    const L = luzAtual;
+    sol.visible = L.discoSol > 0.01;
+    sol.material.opacity = L.discoSol;
+    sol.material.color.copy(L.corDiscoSol).multiplyScalar(2.8);
+    sol.position.copy(L.posDiscoSol);
+    lua.visible = L.discoLua > 0.01;
+    lua.material.opacity = L.discoLua;
+    lua.material.color.setRGB(1.5, 1.6, 1.9);
+    estrelasGrupo.visible = L.estrelas > 0.01;
+    matEstrela.opacity = L.estrelas;
+    luzSolDia.intensity = L.sol;
+    luzSolDia.color.copy(L.corSol);
+    luzSolDia.position.copy(L.posSol);
+    luzBounce.intensity = L.bounce;
+    luzBounce.color.copy(L.corBounce);
+    luzLuaNoite.intensity = L.lua;
+    matJanela.emissiveIntensity = L.janela;
+    for (const l of luzesFogo) l.intensity = L.fogo;
+    const alvoCena = cenaVinculada;
+    if (alvoCena && grupo.visible) {
+      alvoCena.background.copy(L.ceu);
       if (alvoCena.fog) {
-        alvoCena.fog.color.setHex(isDia ? 0x8ec0e8 : 0x15112c);
-        alvoCena.fog.near = isDia ? 66 : 36;
-        alvoCena.fog.far = isDia ? 185 : 98;
+        alvoCena.fog.color.copy(L.nevoa);
+        alvoCena.fog.near = L.perto;
+        alvoCena.fog.far = L.longe;
       }
+    }
+    if (vfx) vfx.setNevoa(L.perto * 0.6, L.longe);
+  }
+
+  function interpolarLuz(k) {
+    for (const [chave, alvo] of Object.entries(luzAlvo)) {
+      const atual = luzAtual[chave];
+      if (typeof alvo === 'number') luzAtual[chave] = atual + (alvo - atual) * k;
+      else if (alvo.isColor) atual.lerp(alvo, k);
+      else if (alvo.isVector3) atual.lerp(alvo, k);
     }
   }
 
-  function setFaseRotina(fase, cenaRef) {
+  function presetDaFase(fase) {
+    return PRESETS_LUZ[fase] || PRESETS_LUZ.manha;
+  }
+
+  // Troca de período IMEDIATA (usada ao voltar do quarto / carteira)
+  function setPeriodo(periodo, cenaRef) {
+    if (cenaRef && cenaRef !== false) cenaVinculada = cenaRef;
+    estado.periodo = periodo;
+    if (periodo === 'noite') luzAlvo = PRESETS_LUZ.noite;
+    else luzAlvo = estado.faseRotina === 'noite' ? PRESETS_LUZ.manha : presetDaFase(estado.faseRotina);
+    interpolarLuz(1);
+    if (cenaRef === false) {
+      const salva = cenaVinculada;
+      cenaVinculada = null;
+      aplicarLuz();
+      cenaVinculada = salva;
+    } else {
+      aplicarLuz();
+    }
+  }
+
+  function getLuz() {
+    return luzAtual;
+  }
+
+  function getFogos() {
+    return fogosEscola;
+  }
+
+  // Troca de fase da rotina. Por padrão a luz faz transição suave (~3s);
+  // passe imediato = true para cortar direto (ex: ao abrir o mapa).
+  function setFaseRotina(fase, cenaRef, imediato = false) {
     if (cenaRef && cenaRef !== false) cenaVinculada = cenaRef;
     const f = FASES_ROTINA.includes(fase) ? fase : 'manha';
     estado.faseRotina = f;
     estado.faseTimer = 0;
-    setPeriodo(f === 'noite' ? 'noite' : 'dia', cenaRef);
+    estado.periodo = f === 'noite' ? 'noite' : 'dia';
+    luzAlvo = presetDaFase(f);
+    if (imediato || cenaRef === false) setPeriodo(estado.periodo, cenaRef);
     atualizarMarcadorBonecoJogador();
   }
 
@@ -1140,6 +1232,7 @@ export function criarMapaMuralha() {
     estado.emGuerra = true;
     estado.guerraT = 6.2;
     estado.onFim = onFim;
+    aoEvento('guerra', { x: 0, y: 3.0, z: 0 });
     atualizarMarcadorBonecoJogador();
   }
 
@@ -1172,12 +1265,49 @@ export function criarMapaMuralha() {
       if (ent.acaoCd <= 0) {
         ent.acaoCd = intervaloAcao;
         if (ent.pers.dispararAcao) ent.pers.dispararAcao();
+        // Faíscas de golpe (treino / guerra) na frente do boneco
+        if (vfx) {
+          const ry = ent.pers.root.rotation.y;
+          const cor = (ent.faccao || ent.estadoSnapshot?.faccao) === 'umbra' ? 0x66ffe0 : 0xffa030;
+          setTimeout(() => vfx.impacto(pos, Math.sin(ry), Math.cos(ry), cor), 180);
+        }
       }
     }
     ent.pers.atualizar(dt, andando);
   }
 
-  function atualizar(dt, t) {
+  // Emissores de partículas do mapa (fogo, cristais, lanternas, vagalumes, poeira)
+  function atualizarVFX(dt, foco) {
+    if (!vfx) return;
+    const L = luzAtual;
+    const noite = Math.min(1, L.fogo / 5.8);
+    for (const f of fogosEscola) {
+      if (f.sol) vfx.faiscasFogo(f, dt, 0.7 + noite * 0.8);
+      else vfx.chamaCristal(f, dt, 0.7 + noite * 0.8);
+    }
+    const escuro = THREE.MathUtils.clamp((L.janela - 0.35) / 1.35, 0, 1);
+    if (escuro > 0.05) {
+      for (const p of posLanternas) vfx.brasaLanterna(p, dt, escuro * 1.5);
+    }
+    if (foco) {
+      if (L.estrelas > 0.2) {
+        // Vagalumes dourados do lado Solaris e cianos do lado Umbra
+        const lado = foco.x < 0 ? 0xffe070 : 0x66ffe0;
+        vfx.vagalumes(foco, dt, lado, L.estrelas);
+      } else {
+        vfx.poeiraAr(foco, dt, 1 - escuro * 0.6);
+      }
+    }
+    vfx.orbeDourado({ x: 0, y: 11.75, z: 0 }, dt);
+  }
+
+  function atualizar(dt, t, foco) {
+    // Transição suave de luz (constante de tempo ~0.9s → quase completa em ~3s)
+    interpolarLuz(1 - Math.exp(-dt / 0.9));
+    aplicarLuz();
+    atualizarVFX(dt, foco);
+    if (vfx) vfx.atualizar(dt);
+
     orbePref.rotation.y = t * 1.4;
     prefeitoNpc.atualizar(dt, false);
     for (const p of pasMoinho) p.rotation.z -= dt * 0.9;
@@ -1188,7 +1318,13 @@ export function criarMapaMuralha() {
 
     for (const l of lotes) {
       if (l.animSubir > 0) {
+        if (vfx && !l.vfxSubindo) {
+          l.vfxSubindo = true;
+          vfx.construcao({ x: l.x, z: l.z });
+          aoEvento('construcao', { x: l.x, y: 1.0, z: l.z });
+        }
         l.animSubir = Math.max(0, l.animSubir - dt * 1.8);
+        if (l.animSubir <= 0) l.vfxSubindo = false;
         const s = 1 - l.animSubir;
         l.casaContainer.scale.y = Math.max(0.05, s + Math.sin(s * Math.PI) * 0.16);
       }
@@ -1215,6 +1351,16 @@ export function criarMapaMuralha() {
       b.mesh.rotation.x = b.quedaRotX * k;
       b.mesh.rotation.z = b.quedaRotZ * k;
       b.mesh.scale.y = THREE.MathUtils.lerp(1.0, 0.35, k);
+      // Poeira e estilhaços quando cada bloco da Muralha desaba
+      if (vfx) {
+        if (k > 0.45 && !b.vfxCaiu) {
+          b.vfxCaiu = true;
+          vfx.poeiraQueda({ x: b.mesh.position.x, y: 0.8, z: b.mesh.position.z });
+          aoEvento('queda', { x: b.mesh.position.x, y: 0.8, z: b.mesh.position.z });
+        } else if (k < 0.05) {
+          b.vfxCaiu = false;
+        }
+      }
     }
 
     if (estado.emGuerra) {
@@ -1258,6 +1404,16 @@ export function criarMapaMuralha() {
               : 0.48 + (estado.revolta / 100));
         const vencedor = Math.random() < chanceSol ? 'solaris' : 'umbra';
         aplicarCorPrefeitura(vencedor);
+        aoEvento('vitoria', { x: 0, y: 6.0, z: 0, vencedor });
+        if (vfx) {
+          vfx.colunaNivel({ x: 0, y: 0.3, z: 0 });
+          vfx.emitir(120, {
+            x: 0, y: 11.0, z: 0, esfera: [3, 8],
+            vida: [1.2, 2.2], tam: [0.1, 0.18], tamFim: 0.0,
+            cor: vencedor === 'solaris' ? 0xffc04a : 0x66ffe0, corFim: 0xffffff,
+            intensidade: 3.4, gravidade: 4.0, arrasto: 0.8,
+          });
+        }
         estado.ultimoResultado = `${vencedor === 'solaris' ? 'CIDADE SOLARIS' : 'CIDADE UMBRA'} tomou a Prefeitura!`;
         atualizarMarcadorBonecoJogador();
         if (estado.onFim) estado.onFim(estado);
@@ -1296,6 +1452,8 @@ export function criarMapaMuralha() {
     setImposto,
     setPeriodo,
     setFaseRotina,
+    getLuz,
+    getFogos,
     sincronizarBonecoJogador,
     getPosBonecoJogador,
     setPrefeitoFalando,

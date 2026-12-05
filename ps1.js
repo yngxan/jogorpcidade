@@ -301,28 +301,117 @@ export function meshPS1(geo, mat, metro = 0.45, opts = {}) {
 }
 
 // Pipeline PS1 HD (texturas pixeladas nítidas + iluminação rica + quantização suave)
-export function criarPipelinePS1(renderer) {
+export function criarPipelinePS1(renderer, opcoes = {}) {
   const posCena = new THREE.Scene();
   const posCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  quad.frustumCulled = false;
+  posCena.add(quad);
+
+  const VERT_QUAD = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `;
+
+  // 1) Bright pass: pega só o que brilha forte (fogo, cristais, janelas, partículas HDR)
+  const matBrilho = new THREE.ShaderMaterial({
+    uniforms: {
+      tDiffuse: { value: null },
+      uLimiar: { value: 0.85 },
+    },
+    vertexShader: VERT_QUAD,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform float uLimiar;
+      varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float l = max(c.r, max(c.g, c.b));
+        float joelho = 0.35;
+        float sk = clamp(l - uLimiar + joelho, 0.0, 2.0 * joelho);
+        sk = sk * sk / (4.0 * joelho + 1e-4);
+        float k = max(sk, l - uLimiar) / max(l, 1e-4);
+        gl_FragColor = vec4(min(c * k, vec3(8.0)), 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  // 2) Blur gaussiano separável (9 taps)
+  const matBlur = new THREE.ShaderMaterial({
+    uniforms: {
+      tDiffuse: { value: null },
+      uDir: { value: new THREE.Vector2(1, 0) },
+    },
+    vertexShader: VERT_QUAD,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform vec2 uDir;
+      varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb * 0.2270270270;
+        c += texture2D(tDiffuse, vUv + uDir * 1.3846153846).rgb * 0.3162162162;
+        c += texture2D(tDiffuse, vUv - uDir * 1.3846153846).rgb * 0.3162162162;
+        c += texture2D(tDiffuse, vUv + uDir * 3.2307692308).rgb * 0.0702702703;
+        c += texture2D(tDiffuse, vUv - uDir * 3.2307692308).rgb * 0.0702702703;
+        gl_FragColor = vec4(c, 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  // 3) Composição final PS1: bloom + tone mapping + grade + vinheta + dithering
   const posMat = new THREE.ShaderMaterial({
     uniforms: {
       tDiffuse: { value: null },
+      tBloom: { value: null },
       uRes: { value: new THREE.Vector2(960, 540) },
       uNiveis: { value: 64.0 },
       uDither: { value: 0.10 },
+      uBloom: { value: opcoes.bloom ?? 0.6 },
+      uVinheta: { value: opcoes.vinheta ?? 0.35 },
+      uGrade: { value: new THREE.Vector3(1, 1, 1) },
+      uSaturacao: { value: 1.0 },
+      // ---- FX de tela (estilo presets chavebaixa: shake/chroma, flash, onda, flare, calor, CRT/VHS) ----
+      uTempo: { value: 0 },
+      uAberracao: { value: 0.0012 },
+      uFlash: { value: 0 },
+      uFlashCor: { value: new THREE.Color(1, 1, 1) },
+      uOnda: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
+      uSol: { value: new THREE.Vector3(0.5, 0.5, 0) },
+      uCalor: { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] },
+      uScan: { value: opcoes.scan ?? 0.06 },
+      uGrao: { value: opcoes.grao ?? 0.035 },
+      uVhs: { value: 0 },
+      uBarras: { value: 0 },
     },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    `,
+    vertexShader: VERT_QUAD,
     fragmentShader: `
       uniform sampler2D tDiffuse;
+      uniform sampler2D tBloom;
       uniform vec2 uRes;
       uniform float uNiveis;
       uniform float uDither;
+      uniform float uBloom;
+      uniform float uVinheta;
+      uniform vec3 uGrade;
+      uniform float uSaturacao;
+      uniform float uTempo;
+      uniform float uAberracao;
+      uniform float uFlash;
+      uniform vec3 uFlashCor;
+      uniform vec4 uOnda;
+      uniform vec3 uSol;
+      uniform vec4 uCalor[2];
+      uniform float uScan;
+      uniform float uGrao;
+      uniform float uVhs;
+      uniform float uBarras;
       varying vec2 vUv;
 
       float bayer(vec2 p) {
@@ -333,23 +422,129 @@ export function criarPipelinePS1(renderer) {
         return float(m[i]) / 16.0 - 0.5;
       }
 
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+      }
+
       void main() {
-        vec2 px = floor(vUv * uRes);
-        vec3 c = texture2D(tDiffuse, (px + 0.5) / uRes).rgb;
-        // Tone mapping cinematográfico (ACES-like) para brilho tipo raytracing
+        float aspecto = uRes.x / uRes.y;
+        vec2 uv = vUv;
+
+        // LIQUID: onda de choque (level up, guerra, cliques)
+        if (uOnda.w > 0.001) {
+          vec2 d = uv - uOnda.xy;
+          d.x *= aspecto;
+          float r = length(d);
+          float banda = smoothstep(0.09, 0.0, abs(r - uOnda.z));
+          uv -= normalize(d + 1e-5) * banda * uOnda.w * 0.035 * vec2(1.0 / aspecto, 1.0);
+        }
+
+        // LIQUID: distorção de calor acima das chamas
+        for (int i = 0; i < 2; i++) {
+          vec4 q = uCalor[i];
+          if (q.w > 0.001) {
+            vec2 d = uv - q.xy;
+            d.x *= aspecto;
+            float m = smoothstep(q.z, q.z * 0.15, length(d * vec2(1.0, 0.55))) * smoothstep(-0.02, 0.05, d.y);
+            uv.x += sin(uv.y * 160.0 + uTempo * 9.0) * 0.0022 * m * q.w;
+            uv.y += cos(uv.x * 120.0 + uTempo * 7.0) * 0.0012 * m * q.w;
+          }
+        }
+
+        // VHS: tracking ondulando + linha de "tape" passando
+        if (uVhs > 0.001) {
+          float linha = smoothstep(0.985, 1.0, fract(uv.y * 0.6 - uTempo * 0.11));
+          uv.x += (sin(uv.y * 28.0 + uTempo * 2.3) * 0.0012 + linha * 0.012 * (hash(vec2(uTempo, uv.y)) - 0.3)) * uVhs;
+        }
+
+        vec2 px = floor(uv * uRes);
+        vec2 uvp = (px + 0.5) / uRes;
+
+        // SHAKE / CHROMA: aberração cromática radial (pulsa com tremidas e impactos)
+        vec2 dir = uvp - 0.5;
+        float ab = uAberracao + uVhs * 0.0045;
+        vec3 c;
+        c.r = texture2D(tDiffuse, uvp + dir * ab * 2.0).r;
+        c.g = texture2D(tDiffuse, uvp).g;
+        c.b = texture2D(tDiffuse, uvp - dir * ab * 2.0).b;
+
+        // Bloom suave por cima do pixelado (brilho das chamas e cristais)
+        c += texture2D(tBloom, uv).rgb * uBloom;
+
+        // MIX: god rays + lens flare do sol (some sozinho se o sol estiver tapado)
+        if (uSol.z > 0.001) {
+          vec2 passo = (uv - uSol.xy) / 24.0;
+          vec2 st = uv;
+          float dec = 1.0;
+          vec3 raios = vec3(0.0);
+          for (int i = 0; i < 24; i++) {
+            st -= passo;
+            raios += texture2D(tBloom, st).rgb * dec;
+            dec *= 0.94;
+          }
+          c += raios / 24.0 * uSol.z * 1.8 * vec3(1.0, 0.92, 0.78);
+
+          float vis = clamp(dot(texture2D(tBloom, uSol.xy).rgb, vec3(0.333)) * 1.5, 0.0, 1.0) * uSol.z;
+          vec2 eixo = vec2(0.5) - uSol.xy;
+          for (int i = 1; i <= 4; i++) {
+            float fi = float(i);
+            vec2 gp = uSol.xy + eixo * fi * 0.5;
+            float dist = length((uv - gp) * vec2(aspecto, 1.0));
+            float g = smoothstep(0.035 + 0.025 * fi, 0.0, dist);
+            vec3 tom = mix(vec3(1.0, 0.7, 0.35), vec3(0.45, 0.7, 1.0), fi / 4.0);
+            c += g * tom * (0.22 / fi) * vis;
+          }
+          float halo = length((uv - uSol.xy) * vec2(aspecto, 1.0));
+          c += smoothstep(0.03, 0.0, abs(halo - 0.22)) * vec3(0.9, 0.75, 1.0) * 0.08 * vis;
+        }
+
+        // MIX: flash ("bang") colorido
+        c += uFlashCor * uFlash;
+
+        // COLOR: grade + tone mapping ACES + saturação
+        c *= uGrade;
         c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(vec3(lum), c, uSaturacao);
+        // VHS: desbota e puxa pro ciano/magenta
+        c = mix(c, vec3(lum) * vec3(0.95, 1.0, 1.08) + vec3(0.03, 0.0, 0.04), uVhs * 0.35);
+
+        // Vinheta
+        vec2 dv = vUv - 0.5;
+        float vin = smoothstep(0.85, 0.25, length(dv * vec2(1.0, 0.85)));
+        c *= mix(1.0, vin, uVinheta);
         c = pow(max(c, 0.0), vec3(1.0 / 2.2));
+
+        // CRT: scanlines na resolução PS1 + grão de filme animado
+        c *= 1.0 - uScan * mod(px.y, 2.0);
+        c += (hash(px + fract(uTempo * 7.13) * 100.0) - 0.5) * uGrao;
+
         c += bayer(px) * uDither / uNiveis;
         c = floor(c * (uNiveis - 1.0) + 0.5) / (uNiveis - 1.0);
+
+        // Barras de cinema (guerra)
+        if (abs(vUv.y - 0.5) > 0.5 - uBarras) c = vec3(0.0);
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }
     `,
+    depthTest: false,
+    depthWrite: false,
   });
-  posCena.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), posMat));
 
   let rt = null;
+  let rtA = null;
+  let rtB = null;
   let baixaW = 960;
   let baixaH = 540;
+
+  function criarRT(w, h, linear) {
+    return new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.HalfFloatType,
+      magFilter: linear ? THREE.LinearFilter : THREE.NearestFilter,
+      minFilter: linear ? THREE.LinearFilter : THREE.NearestFilter,
+      depthBuffer: !linear,
+    });
+  }
 
   function resize(viewW, viewH) {
     renderer.setSize(viewW, viewH, false);
@@ -364,24 +559,94 @@ export function criarPipelinePS1(renderer) {
       baixaW = Math.max(640, Math.round(baixaH * aspect));
     }
     if (rt) rt.dispose();
-    rt = new THREE.WebGLRenderTarget(baixaW, baixaH, {
-      type: THREE.HalfFloatType,
-      magFilter: THREE.NearestFilter,
-      minFilter: THREE.NearestFilter,
-    });
+    if (rtA) rtA.dispose();
+    if (rtB) rtB.dispose();
+    rt = criarRT(baixaW, baixaH, false);
+    const bw = Math.max(32, Math.round(baixaW / 4));
+    const bh = Math.max(32, Math.round(baixaH / 4));
+    rtA = criarRT(bw, bh, true);
+    rtB = criarRT(bw, bh, true);
     posMat.uniforms.tDiffuse.value = rt.texture;
+    posMat.uniforms.tBloom.value = rtA.texture;
     posMat.uniforms.uRes.value.set(baixaW, baixaH);
     // Vertex snap bem sutil (dá o charme PS1 sem deformar rostos/plaquinhas)
     snapUniform.value.set(baixaW * 1.4, baixaH * 1.4);
+  }
+
+  function passe(mat, alvo) {
+    quad.material = mat;
+    renderer.setRenderTarget(alvo);
+    renderer.render(posCena, posCam);
   }
 
   function render(cena, camera) {
     if (!rt) return;
     renderer.setRenderTarget(rt);
     renderer.render(cena, camera);
-    renderer.setRenderTarget(null);
-    renderer.render(posCena, posCam);
+
+    if (posMat.uniforms.uBloom.value > 0.001) {
+      matBrilho.uniforms.tDiffuse.value = rt.texture;
+      passe(matBrilho, rtA);
+      const bw = rtA.width, bh = rtA.height;
+      for (let i = 0; i < 2; i++) {
+        const esp = 1.0 + i * 1.5;
+        matBlur.uniforms.tDiffuse.value = rtA.texture;
+        matBlur.uniforms.uDir.value.set(esp / bw, 0);
+        passe(matBlur, rtB);
+        matBlur.uniforms.tDiffuse.value = rtB.texture;
+        matBlur.uniforms.uDir.value.set(0, esp / bh);
+        passe(matBlur, rtA);
+      }
+    }
+
+    passe(posMat, null);
   }
 
-  return { resize, render };
+  // ---------- Controles de pós-processo ----------
+  function setBloom(intensidade, limiar) {
+    posMat.uniforms.uBloom.value = intensidade;
+    if (limiar !== undefined) matBrilho.uniforms.uLimiar.value = limiar;
+  }
+  function setVinheta(v) { posMat.uniforms.uVinheta.value = v; }
+  function setGrade(r, g, b) { posMat.uniforms.uGrade.value.set(r, g, b); }
+  function setSaturacao(s) { posMat.uniforms.uSaturacao.value = s; }
+  function getAltura() { return baixaH; }
+
+  // ---------- FX de tela com decaimento automático ----------
+  const U = posMat.uniforms;
+  let aberracaoBase = 0.0012;
+  let pulsoAberracao = 0;
+  function tick(dt) {
+    U.uTempo.value += dt;
+    U.uFlash.value *= Math.exp(-dt * 5.5);
+    if (U.uOnda.value.w > 0.001) {
+      U.uOnda.value.z += dt * 0.95;
+      U.uOnda.value.w *= Math.exp(-dt * 2.6);
+    }
+    pulsoAberracao *= Math.exp(-dt * 6.0);
+    U.uAberracao.value = aberracaoBase + pulsoAberracao;
+  }
+  function flash(cor = 0xffffff, forca = 0.6) {
+    U.uFlashCor.value.set(cor);
+    U.uFlash.value = Math.max(U.uFlash.value, forca);
+  }
+  function onda(x, y, forca = 1) {
+    U.uOnda.value.set(x, y, 0.0, forca);
+  }
+  function chroma(v) { pulsoAberracao = Math.max(pulsoAberracao, v); }
+  function setAberracaoBase(v) { aberracaoBase = v; }
+  function setSol(x, y, intensidade) { U.uSol.value.set(x, y, intensidade); }
+  function setCalor(i, x, y, raio, forca) { U.uCalor.value[i].set(x, y, raio, forca); }
+  function setBarras(v) { U.uBarras.value = v; }
+  function getBarras() { return U.uBarras.value; }
+  function setCRT(scan, grao, vhs) {
+    U.uScan.value = scan;
+    U.uGrao.value = grao;
+    U.uVhs.value = vhs;
+  }
+
+  return {
+    resize, render, setBloom, setVinheta, setGrade, setSaturacao, getAltura,
+    tick, flash, onda, chroma, setAberracaoBase, setSol, setCalor, setBarras, getBarras, setCRT,
+  };
 }
