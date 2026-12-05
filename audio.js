@@ -941,4 +941,49 @@ export const sfx = {
     oscEnv(185 * p, 145 * p, 0.06, { wave: 'square', vol: 0.12, cutoff: 1100 });
     oscEnv(145 * p, 110 * p, 0.08, { wave: 'square', vol: 0.12, delay: 0.055, cutoff: 950 });
   },
+
+  // --- PASSO 4 (SPRINT 2): OBRAS COLETIVAS (FAROL DO PORTO) ---
+  contribuirObra() {
+    const p = pitchVar(0.04);
+    // Plim de moeda inicial
+    oscEnv(988 * p, 988 * p, 0.055, { wave: 'square', vol: 0.12, cutoff: 4400 });
+    oscEnv(1319 * p, 1319 * p, 0.16, { wave: 'triangle', vol: 0.14, delay: 0.045, eco: true });
+    // 2 marteladas rítmicas táteis de obra
+    [0.11, 0.22].forEach((d, idx) => {
+      const f = (idx === 0 ? 195 : 225) * p;
+      oscEnv(f, f * 0.36, 0.075, { wave: 'triangle', vol: 0.24, delay: d });
+      noiseEnv(0.055, { tipo: 'bandpass', freqIni: 1350 * p, freqFim: 480 * p, q: 1.3, vol: 0.18, delay: d });
+    });
+    // Tom positivo de progresso
+    oscEnv(587.33 * p, 880 * p, 0.15, { wave: 'triangle', vol: 0.11, delay: 0.26, eco: true });
+  },
+
+  monumentoPronto() {
+    // Fanfarra épica de monumento inaugurado (Ré Maior)
+    const fanfarra = [
+      [293.66, 0.0, 0.09],   // D4
+      [369.99, 0.075, 0.09], // F#4
+      [440.0, 0.15, 0.09],   // A4
+      [587.33, 0.23, 0.12],  // D5
+      [739.99, 0.33, 0.12],  // F#5
+      [880.0, 0.43, 0.55],   // A5 (clímax)
+    ];
+    fanfarra.forEach(([f, d, dur]) => {
+      oscEnv(f, f, dur, { wave: 'square', vol: 0.13, delay: d, cutoff: 3900, eco: true });
+      oscEnv(f * 0.5, f * 0.5, dur, { wave: 'triangle', vol: 0.12, delay: d });
+    });
+    // Acorde majestoso + sinos brilhantes do Farol
+    [293.66, 440.0, 587.33, 739.99].forEach((f) => {
+      oscEnv(f, f, 0.62, { wave: 'triangle', vol: 0.1, delay: 0.43, eco: true });
+    });
+    [
+      [1174.66, 0.45],
+      [1760.0, 0.56],
+      [1479.98, 0.68],
+      [2349.32, 0.80],
+    ].forEach(([f, d]) => {
+      oscEnv(f, f, 0.38, { wave: 'sine', vol: 0.11, delay: d, eco: true });
+      oscEnv(f * 0.5, f * 0.5, 0.32, { wave: 'triangle', vol: 0.06, delay: d, eco: true });
+    });
+  },
 };

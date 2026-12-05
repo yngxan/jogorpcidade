@@ -229,6 +229,17 @@ function normalizarBoss(raw) {
   };
 }
 
+function normalizarObras(raw) {
+  const meta = Math.max(10, Math.min(10000, Math.round(Number(raw?.meta) || 100)));
+  const solRaw = Number(raw?.solaris ?? 20);
+  const umbRaw = Number(raw?.umbra ?? 15);
+  return {
+    solaris: Math.max(0, Math.min(meta, Math.round(Number.isFinite(solRaw) ? solRaw : 20))),
+    umbra: Math.max(0, Math.min(meta, Math.round(Number.isFinite(umbRaw) ? umbRaw : 15))),
+    meta,
+  };
+}
+
 function carregarEstadoDisco() {
   const padrao = {
     moradores: {},
@@ -238,6 +249,7 @@ function carregarEstadoDisco() {
       umbra: MENSAGENS_SEED.umbra.map((m) => ({ ...m })),
     },
     boss: normalizarBoss(null),
+    obras: normalizarObras(null),
     atualizadoEm: Date.now(),
   };
 
@@ -273,6 +285,7 @@ function carregarEstadoDisco() {
       moradores,
       chats,
       boss: normalizarBoss(parsed.boss),
+      obras: normalizarObras(parsed.obras),
       atualizadoEm: Number(parsed.atualizadoEm) || Date.now(),
     };
   } catch (err) {
@@ -389,6 +402,7 @@ const server = http.createServer((req, res) => {
       onlineCount: online.length,
       online,
       boss: { ...estado.boss },
+      obras: { ...estado.obras },
       chats: {
         global: estado.chats.global.slice(-30),
         solaris: estado.chats.solaris.slice(-30),
@@ -461,6 +475,7 @@ wss.on('connection', (cliente) => {
     placar: placarInicial,
     totalMoradores: placarInicial.total,
     boss: { ...estado.boss },
+    obras: { ...estado.obras },
     chats: {
       global: estado.chats.global,
     },
@@ -509,6 +524,11 @@ wss.on('connection', (cliente) => {
       cliente.send({
         tipo: 'boss_estado',
         boss: { ...estado.boss },
+      });
+
+      cliente.send({
+        tipo: 'obras_estado',
+        obras: { ...estado.obras },
       });
 
       emitirPresenca('entrou', arroba);
@@ -595,6 +615,29 @@ wss.on('connection', (cliente) => {
         }, BOSS_RESPAWN_MS);
         bossRespawnTimer.unref?.();
       }
+      return;
+    }
+
+    if (msg.tipo === 'obra_contribuir') {
+      const faccao = msg.faccao === 'umbra' ? 'umbra' : 'solaris';
+      const valRaw = Number(msg.valor);
+      if (!Number.isFinite(valRaw) || valRaw <= 0) return;
+      const valor = Math.max(1, Math.min(50, Math.round(valRaw)));
+      const sessao = sessoes.get(cliente);
+      const arroba = normalizarArroba(msg.arroba || sessao?.arroba);
+
+      const meta = estado.obras.meta || 100;
+      const antes = estado.obras[faccao] || 0;
+      estado.obras[faccao] = Math.min(meta, antes + valor);
+      agendarSalvar();
+
+      wss.broadcast({
+        tipo: 'obras_estado',
+        obras: { ...estado.obras },
+        faccao,
+        valor,
+        autor: arroba,
+      });
       return;
     }
 

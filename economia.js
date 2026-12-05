@@ -9,6 +9,40 @@ export const TRABALHOS = [
 ];
 
 export const NOMES_CASAS = ['Cabana Simples', 'Casa de Pedra', 'Mini-Torre Nobre'];
+
+const OBRAS_STORAGE_KEY = 'reinos_obras_v1';
+
+export function getObrasLocal() {
+  const padrao = { solaris: 20, umbra: 15, meta: 100 };
+  try {
+    const salvo = localStorage.getItem(OBRAS_STORAGE_KEY);
+    if (!salvo) return padrao;
+    const d = JSON.parse(salvo);
+    if (!d || typeof d !== 'object') return padrao;
+    const meta = Math.max(10, Number(d.meta) || 100);
+    return {
+      solaris: Math.max(0, Math.min(meta, Math.round(Number(d.solaris ?? 20)))),
+      umbra: Math.max(0, Math.min(meta, Math.round(Number(d.umbra ?? 15)))),
+      meta,
+    };
+  } catch (_) {
+    return padrao;
+  }
+}
+
+export function setObrasLocal(patch) {
+  const atual = getObrasLocal();
+  const meta = Math.max(10, Number(patch?.meta ?? atual.meta) || 100);
+  const prox = {
+    solaris: Math.max(0, Math.min(meta, Math.round(Number(patch?.solaris ?? atual.solaris)))),
+    umbra: Math.max(0, Math.min(meta, Math.round(Number(patch?.umbra ?? atual.umbra)))),
+    meta,
+  };
+  try {
+    localStorage.setItem(OBRAS_STORAGE_KEY, JSON.stringify(prox));
+  } catch (_) {}
+  return prox;
+}
 export const LOTES_POR_BAIRRO = 24;
 export const FOCOS_ROTINA = ['auto', 'ouro', 'xp', 'dungeon', 'obra'];
 
@@ -140,13 +174,20 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     return { nivel, ouroXp, dano };
   }
 
+  function temBonusObra() {
+    const obras = getObrasLocal();
+    return (obras[estado.faccao === 'umbra' ? 'umbra' : 'solaris'] || 0) >= (obras.meta || 100);
+  }
+
   function ganhoTrabalho() {
     const t = TRABALHOS.find((x) => x.id === estado.trabalho) || TRABALHOS[0];
-    return Math.round(t.ouroBase * (1 + (estado.nivelOficina - 1) * 0.5) * getBonusNivel().ouroXp);
+    const multObra = temBonusObra() ? 1.15 : 1.0;
+    return Math.round(t.ouroBase * (1 + (estado.nivelOficina - 1) * 0.5) * getBonusNivel().ouroXp * multObra);
   }
 
   function ganhoEstudo() {
-    return Math.round(22 * (1 + (estado.nivelEstudo - 1) * 0.5) * getBonusNivel().ouroXp);
+    const multObra = temBonusObra() ? 1.15 : 1.0;
+    return Math.round(22 * (1 + (estado.nivelEstudo - 1) * 0.5) * getBonusNivel().ouroXp * multObra);
   }
 
   function custoEstudo() { return 30 * estado.nivelEstudo; }
@@ -280,6 +321,14 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     return estado.ouro;
   }
 
+  function gastarOuro(qtd) {
+    const q = Math.max(0, Math.round(Number(qtd) || 0));
+    if (q <= 0 || estado.ouro < q) return false;
+    estado.ouro -= q;
+    salvar();
+    return true;
+  }
+
   function ganharPontosCla(qtd) {
     estado.pontosCla = (estado.pontosCla || 0) + Math.max(0, Math.round(qtd));
     salvar();
@@ -349,8 +398,10 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     calcularGanhoOffline,
     setFoco,
     getBonusNivel,
+    temBonusObra,
     ganharXP,
     ganharOuro,
+    gastarOuro,
     ganharPontosCla,
     melhorarEstudo,
     melhorarOficina,

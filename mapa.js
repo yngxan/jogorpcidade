@@ -67,6 +67,9 @@ export function criarMapaMuralha(opcoes = {}) {
   if (vfx) grupo.add(vfx.grupo);
   const posLanternas = [];
   const fogosEscola = [];
+  const forjas = {};
+  const minas = {};
+  const arvoresLenhador = { solaris: [], umbra: [] };
 
   // Materiais ricos PS1 HD
   const matGramaSol = matPS1(0x4b5c34, 'chao_pedra');
@@ -109,15 +112,262 @@ export function criarMapaMuralha(opcoes = {}) {
   }
 
   // =======================================================
-  // 1. TERRENO + CALÇAMENTO DE PEDRAS + ESTRADAS
+  // 1. ILHA 3D ESTILIZADA PS1 + PENHASCOS + RELEVOS + ÁGUA/PORTO
   // =======================================================
-  const chaoSol = meshPS1(new THREE.BoxGeometry(66, 0.4, 92), matGramaSol, 2.6, { castShadow: false });
-  chaoSol.position.set(-33, -0.2, 0);
-  grupo.add(chaoSol);
+  const ANG_BAIA_SOL = 2.04;
+  const ANG_BAIA_UMB = 1.10;
+  function distAng(a, b) {
+    return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  }
+  function fatorBaia(ang) {
+    const dSol = distAng(ang, ANG_BAIA_SOL);
+    const dUmb = distAng(ang, ANG_BAIA_UMB);
+    return Math.exp(-Math.pow(dSol / 0.22, 2)) + Math.exp(-Math.pow(dUmb / 0.22, 2));
+  }
+  function raioIlha(ang) {
+    const base = 45.4
+      + Math.sin(ang * 3 + 0.5) * 1.35
+      + Math.cos(ang * 5 - 0.8) * 0.75;
+    // Mantém a crista central (x = 0) firme até z = ±45 para apoiar toda a Muralha Divisória
+    const cristaMuralha = 2.0 * Math.exp(-Math.pow(Math.cos(ang) / 0.14, 2));
+    return base + cristaMuralha - 18.2 * fatorBaia(ang);
+  }
 
-  const chaoUmb = meshPS1(new THREE.BoxGeometry(66, 0.4, 92), matGramaUmb, 2.6, { castShadow: false });
-  chaoUmb.position.set(33, -0.2, 0);
-  grupo.add(chaoUmb);
+  // Malha da ilha em 48 setores angulares divididos exatamente em x = 0 (Solaris x<=0, Umbra x>=0)
+  const N_ANG_ILHA = 48;
+  const posTopoSol = [];
+  const posTopoUmb = [];
+  const posPenhasco = [];
+  function pushTri(arr, a, b, c) {
+    arr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  }
+  function pontoIlha(ang, escalaR, y) {
+    const rad = raioIlha(ang) * escalaR;
+    return [Math.cos(ang) * rad, y, Math.sin(ang) * rad];
+  }
+  for (let i = 0; i < N_ANG_ILHA; i++) {
+    const a0 = (i / N_ANG_ILHA) * Math.PI * 2;
+    const a1 = ((i + 1) / N_ANG_ILHA) * Math.PI * 2;
+    const am = (a0 + a1) / 2;
+    const ehSolaris = Math.cos(am) < 0;
+    const arrTopo = ehSolaris ? posTopoSol : posTopoUmb;
+
+    // Anéis planos do platô (y = 0) garantindo área 100% nivelada sob cidade, fazendas e dungeon
+    const pC = [0, 0, 0];
+    const r1_0 = pontoIlha(a0, 0.52, 0), r1_1 = pontoIlha(a1, 0.52, 0);
+    const r2_0 = pontoIlha(a0, 0.86, 0), r2_1 = pontoIlha(a1, 0.86, 0);
+    const b0 = pontoIlha(a0, 1.0, 0), b1 = pontoIlha(a1, 1.0, 0);
+    pushTri(arrTopo, pC, r1_1, r1_0);
+    pushTri(arrTopo, r1_0, r1_1, r2_1);
+    pushTri(arrTopo, r1_0, r2_1, r2_0);
+    pushTri(arrTopo, r2_0, r2_1, b1);
+    pushTri(arrTopo, r2_0, b1, b0);
+
+    // Encosta / penhasco descendo para baixo do nível da água (y = -2.8)
+    const j0 = Math.sin(i * 2.7) * 0.18;
+    const j1 = Math.sin((i + 1) * 2.7) * 0.18;
+    const kBaia0 = Math.min(1, fatorBaia(a0));
+    const kBaia1 = Math.min(1, fatorBaia(a1));
+    const escMed0 = 1.045 + kBaia0 * 0.035;
+    const escMed1 = 1.045 + kBaia1 * 0.035;
+    const m0 = pontoIlha(a0, escMed0, -0.78 + j0);
+    const m1 = pontoIlha(a1, escMed1, -0.78 + j1);
+    const f0 = pontoIlha(a0, 1.13 + kBaia0 * 0.05, -2.8);
+    const f1 = pontoIlha(a1, 1.13 + kBaia1 * 0.05, -2.8);
+    pushTri(posPenhasco, b0, b1, m1);
+    pushTri(posPenhasco, b0, m1, m0);
+    pushTri(posPenhasco, m0, m1, f1);
+    pushTri(posPenhasco, m0, f1, f0);
+  }
+
+  function criarMalhaSetores(posicoes, mat, metro) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
+    const m = meshPS1(geo, mat, metro, { castShadow: false });
+    return m;
+  }
+  grupo.add(criarMalhaSetores(posTopoSol, matGramaSol, 2.6));
+  grupo.add(criarMalhaSetores(posTopoUmb, matGramaUmb, 2.6));
+  grupo.add(criarMalhaSetores(posPenhasco, matPedraEscura, 1.8));
+
+  // Relevos orgânicos nas bordas (fora de lotes, escolas, fazendas, Prefeitura, Dungeon e baías)
+  const MORROS_BORDA = [
+    { x: -16, z: -24, r: 6.2, h: 3.1 },
+    { x: -25, z: -21, r: 5.8, h: 2.7 },
+    { x: -32, z: -16, r: 5.0, h: 2.3 },
+    { x: -22, z: -31, r: 6.0, h: 3.5 },
+    { x: 16, z: -24, r: 6.2, h: 3.1 },
+    { x: 25, z: -21, r: 5.8, h: 2.7 },
+    { x: 32, z: -16, r: 5.0, h: 2.3 },
+    { x: 22, z: -31, r: 6.0, h: 3.5 },
+    { x: -36, z: 11, r: 5.4, h: 2.5 },
+    { x: 36, z: 11, r: 5.4, h: 2.5 },
+    { x: -26, z: 20, r: 5.6, h: 2.9 },
+    { x: 26, z: 20, r: 5.6, h: 2.9 },
+    { x: -31, z: 15.5, r: 4.5, h: 2.0 },
+    { x: 31, z: 15.5, r: 4.5, h: 2.0 },
+  ];
+
+  function alturaRelevo(x, z) {
+    let hMax = 0;
+    for (const m of MORROS_BORDA) {
+      const d = Math.hypot(x - m.x, z - m.z);
+      if (d < m.r) {
+        const k = 0.5 * (1 + Math.cos((Math.PI * d) / m.r));
+        const h = m.h * k;
+        if (h > hMax) hMax = h;
+      }
+    }
+    return hMax;
+  }
+
+  for (let idxM = 0; idxM < MORROS_BORDA.length; idxM++) {
+    const m = MORROS_BORDA[idxM];
+    const segs = 8;
+    const aneis = [0.48, 1.0];
+    const posM = [];
+    const pontoMorro = (ang, fR) => {
+      const wob = 1 + Math.sin(ang * 3 + idxM) * 0.12;
+      const rad = m.r * fR * wob;
+      const k = 0.5 * (1 + Math.cos(Math.PI * Math.min(1, fR)));
+      return [m.x + Math.cos(ang) * rad, m.h * k - 0.06, m.z + Math.sin(ang) * rad];
+    };
+    const pico = [m.x, m.h, m.z];
+    for (let s = 0; s < segs; s++) {
+      const a0 = (s / segs) * Math.PI * 2;
+      const a1 = ((s + 1) / segs) * Math.PI * 2;
+      const p10 = pontoMorro(a0, aneis[0]), p11 = pontoMorro(a1, aneis[0]);
+      const p20 = pontoMorro(a0, aneis[1]), p21 = pontoMorro(a1, aneis[1]);
+      pushTri(posM, pico, p11, p10);
+      pushTri(posM, p10, p11, p21);
+      pushTri(posM, p10, p21, p20);
+    }
+    const geoM = new THREE.BufferGeometry();
+    geoM.setAttribute('position', new THREE.Float32BufferAttribute(posM, 3));
+    const meshM = meshPS1(geoM, m.x < 0 ? matGramaSol : matGramaUmb, 2.2, { castShadow: true });
+    grupo.add(meshM);
+
+    // Pequenos afloramentos de rocha na encosta do morro
+    for (let k = 0; k < 2; k++) {
+      const angR = idxM * 1.9 + k * 2.4;
+      const rx = m.x + Math.cos(angR) * m.r * 0.68;
+      const rz = m.z + Math.sin(angR) * m.r * 0.68;
+      const rocha = meshPS1(new THREE.DodecahedronGeometry(0.65 + (k % 2) * 0.3, 0), matPedra, 0.7);
+      rocha.position.set(rx, alturaRelevo(rx, rz) + 0.15, rz);
+      rocha.scale.set(1.2, 0.7, 1.0);
+      rocha.rotation.y = angR;
+      grupo.add(rocha);
+    }
+  }
+
+  // Água animada ao redor da ilha (y = -1.2) + espuma na borda costeira
+  const matAguaMar = matPS1(0x1f82ad, 'ruido', { emissive: 0x0b3c58, emissiveIntensity: 0.48 });
+  const geoAgua = new THREE.PlaneGeometry(310, 310, 28, 28);
+  geoAgua.rotateX(-Math.PI / 2);
+  const uvAgua = geoAgua.attributes.uv;
+  for (let i = 0; i < uvAgua.count; i++) {
+    uvAgua.setXY(i, uvAgua.getX(i) * 44, uvAgua.getY(i) * 44);
+  }
+  const planoAgua = new THREE.Mesh(geoAgua, matAguaMar);
+  planoAgua.position.y = -1.2;
+  planoAgua.receiveShadow = true;
+  grupo.add(planoAgua);
+  const posAgua = geoAgua.attributes.position;
+  const baseAguaXZ = new Float32Array(posAgua.count * 2);
+  for (let i = 0; i < posAgua.count; i++) {
+    baseAguaXZ[i * 2] = posAgua.getX(i);
+    baseAguaXZ[i * 2 + 1] = posAgua.getZ(i);
+  }
+
+  const posEspuma = [];
+  for (let i = 0; i < N_ANG_ILHA; i++) {
+    const a0 = (i / N_ANG_ILHA) * Math.PI * 2;
+    const a1 = ((i + 1) / N_ANG_ILHA) * Math.PI * 2;
+    const k0 = Math.min(1, fatorBaia(a0));
+    const k1 = Math.min(1, fatorBaia(a1));
+    const in0 = pontoIlha(a0, 1.055 + k0 * 0.035, 0);
+    const in1 = pontoIlha(a1, 1.055 + k1 * 0.035, 0);
+    const out0 = pontoIlha(a0, 1.125 + k0 * 0.045, 0);
+    const out1 = pontoIlha(a1, 1.125 + k1 * 0.045, 0);
+    pushTri(posEspuma, in0, in1, out1);
+    pushTri(posEspuma, in0, out1, out0);
+  }
+  const geoEspuma = new THREE.BufferGeometry();
+  geoEspuma.setAttribute('position', new THREE.Float32BufferAttribute(posEspuma, 3));
+  const matEspuma = new THREE.MeshBasicMaterial({
+    color: 0xdff6ff,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const espumaAnel = new THREE.Mesh(geoEspuma, matEspuma);
+  espumaAnel.position.y = -1.14;
+  grupo.add(espumaAnel);
+
+  // 2 Píeres / Cais de madeira na baía sul (1 Solaris, 1 Umbra) + trilha de acesso
+  function criarPierPorto(px, isSol) {
+    const pier = new THREE.Group();
+    grupo.add(pier);
+
+    // Trilha ligando a avenida transversal (z = 14.5) até a cabeceira do píer (z = 22.4)
+    const dirX = isSol ? -1 : 1;
+    for (let s = 0; s < 5; s++) {
+      const k = s / 4;
+      const ped = meshPS1(new THREE.BoxGeometry(2.1, 0.05, 2.0), matTerra, 0.9, { castShadow: false });
+      ped.position.set(dirX * (10.5 + k * 2.0), 0.025, 15.2 + k * 6.8);
+      pier.add(ped);
+    }
+
+    // Cabeceira de pedra/madeira na beira da praia + rampa suave até o deck sobre a água
+    const cabeceira = meshPS1(new THREE.BoxGeometry(3.2, 0.35, 2.4), matPedra, 0.8);
+    cabeceira.position.set(px, -0.08, 22.5);
+    pier.add(cabeceira);
+
+    const rampa = meshPS1(new THREE.BoxGeometry(2.6, 0.16, 2.3), matMadeira, 0.55);
+    rampa.position.set(px, -0.26, 24.5);
+    rampa.rotation.x = 0.22;
+    pier.add(rampa);
+
+    // Deck principal avançando sobre a água da baía (z = 25.5 até z = 33.4, y = -0.52)
+    for (let i = 0; i < 8; i++) {
+      const pz = 25.9 + i * 1.02;
+      const prancha = meshPS1(new THREE.BoxGeometry(2.7, 0.14, 0.88), i % 2 === 0 ? matMadeira : matMadeiraEscura, 0.5);
+      prancha.position.set(px, -0.52, pz);
+      pier.add(prancha);
+    }
+    // Longarinas laterais
+    for (const sx of [-1.22, 1.22]) {
+      const viga = meshPS1(new THREE.BoxGeometry(0.16, 0.18, 8.2), matMadeiraEscura, 0.6);
+      viga.position.set(px + sx, -0.64, 29.4);
+      pier.add(viga);
+    }
+    // Estacas fincadas na água + cabeços de amarração
+    for (const pz of [25.8, 28.4, 31.0, 33.3]) {
+      for (const sx of [-1.28, 1.28]) {
+        const estaca = meshPS1(new THREE.CylinderGeometry(0.13, 0.16, 2.75, 6), matMadeiraEscura, 0.45);
+        estaca.position.set(px + sx, -1.25, pz);
+        pier.add(estaca);
+      }
+    }
+    // Caixote + poste de lanterna na ponta do píer
+    const caixote = meshPS1(new THREE.BoxGeometry(0.68, 0.62, 0.68), matMadeira, 0.4);
+    caixote.position.set(px - 0.72, -0.14, 32.1);
+    caixote.rotation.y = 0.35;
+    pier.add(caixote);
+
+    const posteP = meshPS1(new THREE.CylinderGeometry(0.06, 0.08, 1.9, 5), matMadeiraEscura, 0.45);
+    posteP.position.set(px + 1.08, 0.38, 33.0);
+    const lantP = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.32, 0.24),
+      isSol ? matLanterna : matCristal
+    );
+    lantP.position.set(px + 1.08, 1.32, 33.0);
+    pier.add(posteP, lantP);
+    posLanternas.push({ x: px + 1.08, y: 1.32, z: 33.0 });
+  }
+  criarPierPorto(-12.5, true);
+  criarPierPorto(12.5, false);
 
   // Avenida central de pedras ligando Oeste <-> Prefeitura <-> Leste
   const estradaH = meshPS1(new THREE.BoxGeometry(70, 0.06, 3.0), matCalcada, 1.5, { castShadow: false });
@@ -149,6 +399,50 @@ export function criarMapaMuralha(opcoes = {}) {
     poco.add(pBase, pAgua, pE, pD, pTel);
     grupo.add(poco);
 
+    // Forja + Bigorna simples PS1 ao lado da praça de cada cidade
+    const fxForja = lado * 12.8;
+    const fzForja = 4.9;
+    const forjaG = new THREE.Group();
+    forjaG.position.set(fxForja, 0, fzForja);
+    const fBase = meshPS1(new THREE.BoxGeometry(1.15, 0.72, 0.95), matPedraEscura, 0.55);
+    fBase.position.y = 0.36;
+    const fCapuz = meshPS1(new THREE.BoxGeometry(0.86, 0.82, 0.72), matPedra, 0.55);
+    fCapuz.position.set(0, 1.13, 0.08);
+    const fChamine = meshPS1(new THREE.CylinderGeometry(0.22, 0.32, 0.65, 5), matPedraEscura, 0.5);
+    fChamine.position.set(0, 1.85, 0.12);
+    const fBrasa = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.34), matFogo);
+    fBrasa.position.set(0, 0.64, -0.34);
+    const balde = meshPS1(new THREE.CylinderGeometry(0.22, 0.19, 0.42, 6), matMadeira, 0.4);
+    balde.position.set(lado * 0.78, 0.21, -0.18);
+    const baldeAgua = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 6), matAgua);
+    baldeAgua.position.set(lado * 0.78, 0.41, -0.18);
+    forjaG.add(fBase, fCapuz, fChamine, fBrasa, balde, baldeAgua);
+    grupo.add(forjaG);
+
+    const bxBigorna = fxForja - lado * 0.95;
+    const bzBigorna = fzForja - 0.55;
+    const bigornaG = new THREE.Group();
+    bigornaG.position.set(bxBigorna, 0, bzBigorna);
+    const bToco = meshPS1(new THREE.CylinderGeometry(0.25, 0.30, 0.50, 6), matMadeiraEscura, 0.45);
+    bToco.position.y = 0.25;
+    const bPe = meshPS1(new THREE.BoxGeometry(0.42, 0.14, 0.28), matFerro, 0.4);
+    bPe.position.y = 0.57;
+    const bTopo = meshPS1(new THREE.BoxGeometry(0.62, 0.18, 0.28), matFerro, 0.4);
+    bTopo.position.y = 0.73;
+    const bChifre = meshPS1(new THREE.ConeGeometry(0.10, 0.26, 4), matFerro, 0.35);
+    bChifre.rotation.z = lado < 0 ? Math.PI / 2 : -Math.PI / 2;
+    bChifre.position.set(lado < 0 ? -0.40 : 0.40, 0.74, 0);
+    bigornaG.add(bToco, bPe, bTopo, bChifre);
+    grupo.add(bigornaG);
+
+    forjas[lado < 0 ? 'solaris' : 'umbra'] = {
+      x: fxForja,
+      z: fzForja,
+      bigornaX: bxBigorna,
+      bigornaY: 0.84,
+      bigornaZ: bzBigorna,
+    };
+
     // Postes de luz medievais ao longo da avenida
     for (const px of [7.2, 14.5, 21.8]) {
       const poste = new THREE.Group();
@@ -166,25 +460,118 @@ export function criarMapaMuralha(opcoes = {}) {
   }
 
   // =======================================================
-  // 2. ILUMINAÇÃO ESTILO RAYTRACING (SOMBRAS SUAVES + GI)
+  // 2. CÉU 3D REAL (SOL + LUA + ESTRELAS) & ILUMINAÇÃO
   // =======================================================
-  const lua = new THREE.Mesh(new THREE.CircleGeometry(2.8, 12), new THREE.MeshBasicMaterial({ color: 0xe8f0ff, transparent: true, fog: false }));
-  lua.position.set(-14, 22, -38);
-  lua.visible = false;
-  grupo.add(lua);
+  // Sol 3D: icosaedro PS1 dourado emissivo + halo duplo suave (sem névoa!)
+  const solGrupo = new THREE.Group();
+  const solCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe896, transparent: true, fog: false });
+  const solCore = new THREE.Mesh(new THREE.IcosahedronGeometry(4.2, 1), solCoreMat);
+  const solHaloInMat = new THREE.MeshBasicMaterial({
+    color: 0xffd260,
+    transparent: true,
+    opacity: 0.30,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const solHaloIn = new THREE.Mesh(new THREE.SphereGeometry(6.6, 10, 8), solHaloInMat);
+  const solHaloOutMat = new THREE.MeshBasicMaterial({
+    color: 0xffa838,
+    transparent: true,
+    opacity: 0.13,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const solHaloOut = new THREE.Mesh(new THREE.SphereGeometry(9.6, 10, 8), solHaloOutMat);
+  solGrupo.add(solCore, solHaloIn, solHaloOut);
+  grupo.add(solGrupo);
 
-  const sol = new THREE.Mesh(new THREE.CircleGeometry(3.2, 12), new THREE.MeshBasicMaterial({ color: 0xffe896, transparent: true, fog: false }));
-  sol.position.set(16, 24, -40);
-  grupo.add(sol);
+  // Lua 3D: esfera/icosaedro prateado-azulado emissivo + aura suave (sem névoa!)
+  const luaGrupo = new THREE.Group();
+  const luaCoreMat = new THREE.MeshBasicMaterial({ color: 0xdceaff, transparent: true, fog: false });
+  const luaCore = new THREE.Mesh(new THREE.IcosahedronGeometry(3.4, 1), luaCoreMat);
+  const luaAuraInMat = new THREE.MeshBasicMaterial({
+    color: 0x82b2ff,
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const luaAuraIn = new THREE.Mesh(new THREE.SphereGeometry(5.2, 10, 8), luaAuraInMat);
+  const luaAuraOutMat = new THREE.MeshBasicMaterial({
+    color: 0x5c8eff,
+    transparent: true,
+    opacity: 0.10,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const luaAuraOut = new THREE.Mesh(new THREE.SphereGeometry(7.6, 10, 8), luaAuraOutMat);
+  luaGrupo.add(luaCore, luaAuraIn, luaAuraOut);
+  luaGrupo.visible = false;
+  grupo.add(luaGrupo);
 
+  // Estrelas 3D: domo de THREE.Points (~260 estrelas pixeladas em 2 camadas com cintilação)
+  function criarTexEstrelaPixel() {
+    const c = document.createElement('canvas');
+    c.width = 8;
+    c.height = 8;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 8, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(3, 1, 2, 6);
+    ctx.fillRect(1, 3, 6, 2);
+    ctx.fillRect(2, 2, 4, 4);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    return tex;
+  }
+  const texEstrelaPixel = criarTexEstrelaPixel();
   const estrelasGrupo = new THREE.Group();
-  const matEstrela = new THREE.MeshBasicMaterial({ color: 0xdce6ff, transparent: true, opacity: 0, fog: false });
-  for (let i = 0; i < 55; i++) {
-    const e = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), matEstrela);
-    const ang = (i / 55) * Math.PI * 2;
-    const rad = 36 + (i % 4) * 3;
-    e.position.set(Math.cos(ang) * rad, 16 + (i % 7) * 2.2, Math.sin(ang) * rad);
-    estrelasGrupo.add(e);
+  const camadasEstrelas = [];
+  let starSeed = 1337;
+  const sr = () => ((starSeed = (starSeed * 16807) % 2147483647) / 2147483647);
+  const coresEstrelas = [
+    new THREE.Color(0xdce6ff),
+    new THREE.Color(0xaee8ff),
+    new THREE.Color(0xffe8b5),
+  ];
+  for (let camada = 0; camada < 2; camada++) {
+    const qtd = 130;
+    const posE = new Float32Array(qtd * 3);
+    const corE = new Float32Array(qtd * 3);
+    for (let i = 0; i < qtd; i++) {
+      const theta = sr() * Math.PI * 2;
+      const phi = Math.acos(0.08 + sr() * 0.90);
+      const rad = 112 + sr() * 16;
+      posE[i * 3] = Math.sin(phi) * Math.cos(theta) * rad;
+      posE[i * 3 + 1] = Math.cos(phi) * rad;
+      posE[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * rad;
+      const col = coresEstrelas[(i + camada) % coresEstrelas.length];
+      corE[i * 3] = col.r;
+      corE[i * 3 + 1] = col.g;
+      corE[i * 3 + 2] = col.b;
+    }
+    const geoE = new THREE.BufferGeometry();
+    geoE.setAttribute('position', new THREE.BufferAttribute(posE, 3));
+    geoE.setAttribute('color', new THREE.BufferAttribute(corE, 3));
+    const matE = new THREE.PointsMaterial({
+      size: camada === 0 ? 1.85 : 1.35,
+      sizeAttenuation: true,
+      map: texEstrelaPixel,
+      transparent: true,
+      opacity: 0,
+      vertexColors: true,
+      depthWrite: false,
+      fog: false,
+      alphaTest: 0.05,
+    });
+    const pts = new THREE.Points(geoE, matE);
+    estrelasGrupo.add(pts);
+    camadasEstrelas.push({ mat: matE, fase: camada * 1.9, vel: 2.1 + camada * 0.9 });
   }
   estrelasGrupo.visible = false;
   grupo.add(estrelasGrupo);
@@ -222,6 +609,205 @@ export function criarMapaMuralha(opcoes = {}) {
   // 3. PALÁCIO / PREFEITURA MONUMENTAL NO CENTRO + MURALHA
   // =======================================================
   const alvosClick = [];
+
+  // =======================================================
+  // 2B. OBRAS COLETIVAS / MONUMENTOS JUNTO À ÁGUA (FAROL DO PORTO)
+  // =======================================================
+  const obrasColetivas = {};
+
+  function criarMonumentosObras() {
+    const configs = [
+      { faccao: 'solaris', x: -16.4, z: 20.5, nome: 'Farol Solar do Porto', estilo: 'obra_sol' },
+      { faccao: 'umbra', x: 16.4, z: 20.5, nome: 'Farol Umbral do Porto', estilo: 'obra_umb' },
+    ];
+
+    for (const cfg of configs) {
+      const isSol = cfg.faccao === 'solaris';
+      const root = new THREE.Group();
+      root.position.set(cfg.x, 0, cfg.z);
+      grupo.add(root);
+
+      const visual = new THREE.Group();
+      root.add(visual);
+
+      const hitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(3.8, 6.8, 3.8),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitbox.position.y = 3.2;
+      hitbox.userData = { tipoClick: 'obra', faccao: cfg.faccao, x: cfg.x, z: cfg.z, nome: cfg.nome };
+      root.add(hitbox);
+      alvosClick.push(hitbox);
+
+      const marcador = registrarMarcador(
+        `obra_${cfg.faccao}`,
+        '🏗 FAROL · 20/100',
+        new THREE.Vector3(cfg.x, 4.4, cfg.z),
+        cfg.estilo
+      );
+
+      const obra = {
+        ...cfg,
+        root,
+        visual,
+        marcador,
+        estagio: -1,
+        progresso: isSol ? 20 : 15,
+        meta: 100,
+        farolTopo: null,
+        auraTopo: null,
+        animPop: 0,
+      };
+
+      function reconstruirEstagio(estagio) {
+        while (visual.children.length > 0) visual.remove(visual.children[0]);
+        obra.farolTopo = null;
+        obra.auraTopo = null;
+        obra.estagio = estagio;
+
+        const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
+        const matLuz = isSol ? matLanterna : matCristal;
+
+        // Base circular de pedra do canteiro
+        const basePedra = meshPS1(new THREE.CylinderGeometry(1.95, 2.2, 0.45, 8), matPedraEscura, 0.9);
+        basePedra.position.y = 0.22;
+        visual.add(basePedra);
+
+        if (estagio === 0) {
+          // 0–49%: fundação, andaimes de madeira e caixotes
+          const fund = meshPS1(new THREE.CylinderGeometry(1.35, 1.5, 0.75, 8), matPedra, 0.8);
+          fund.position.y = 0.82;
+          visual.add(fund);
+
+          for (const ang of [0.4, 2.0, 3.6, 5.2]) {
+            const px = Math.cos(ang) * 1.65;
+            const pz = Math.sin(ang) * 1.65;
+            const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.09, 2.5, 5), matMadeiraEscura, 0.45);
+            poste.position.set(px, 1.45, pz);
+            visual.add(poste);
+          }
+          const tabua1 = meshPS1(new THREE.BoxGeometry(2.7, 0.12, 0.35), matMadeira, 0.5);
+          tabua1.position.set(0, 1.85, 1.42);
+          const tabua2 = tabua1.clone();
+          tabua2.position.set(0, 1.85, -1.42);
+          const caix1 = meshPS1(new THREE.BoxGeometry(0.72, 0.66, 0.72), matMadeira, 0.4);
+          caix1.position.set(-1.35, 0.76, 1.15);
+          caix1.rotation.y = 0.35;
+          const caix2 = meshPS1(new THREE.BoxGeometry(0.56, 0.52, 0.56), matMadeiraEscura, 0.4);
+          caix2.position.set(1.25, 0.70, 1.05);
+          caix2.rotation.y = -0.4;
+          visual.add(tabua1, tabua2, caix1, caix2);
+        } else if (estagio === 1) {
+          // 50–99%: torre erguida pela metade com andaimes superiores
+          const corpo = meshPS1(new THREE.CylinderGeometry(1.15, 1.45, 3.1, 8), matPedraClara, 0.9);
+          corpo.position.y = 1.98;
+          const faixa = meshPS1(new THREE.CylinderGeometry(1.22, 1.28, 0.4, 8), matTelh, 0.6);
+          faixa.position.y = 2.6;
+          visual.add(corpo, faixa);
+
+          for (const ang of [0.3, 1.9, 3.5, 5.1]) {
+            const px = Math.cos(ang) * 1.55;
+            const pz = Math.sin(ang) * 1.55;
+            const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.09, 4.1, 5), matMadeiraEscura, 0.45);
+            poste.position.set(px, 2.25, pz);
+            visual.add(poste);
+          }
+          const vigaSup = meshPS1(new THREE.BoxGeometry(2.8, 0.14, 0.28), matMadeira, 0.5);
+          vigaSup.position.set(0, 3.65, 1.35);
+          const vigaLat = meshPS1(new THREE.BoxGeometry(0.28, 0.14, 2.8), matMadeira, 0.5);
+          vigaLat.position.set(1.35, 3.2, 0);
+          visual.add(vigaSup, vigaLat);
+        } else {
+          // 100%: Farol Monumento pronto com cristal/lanterna emissiva girando no topo!
+          const corpo = meshPS1(new THREE.CylinderGeometry(1.05, 1.5, 4.4, 8), matPedraClara, 0.9);
+          corpo.position.y = 2.62;
+          const cinta = meshPS1(new THREE.CylinderGeometry(1.24, 1.32, 0.42, 8), matTelh, 0.6);
+          cinta.position.y = 3.2;
+          const sacada = meshPS1(new THREE.CylinderGeometry(1.42, 1.18, 0.36, 8), matPedraEscura, 0.65);
+          sacada.position.y = 4.92;
+          const cupula = meshPS1(new THREE.ConeGeometry(1.35, 1.35, 8), matTelh, 0.75);
+          cupula.position.y = 6.75;
+          const pinaculo = meshPS1(new THREE.OctahedronGeometry(0.28, 0), matOuro, 0.35);
+          pinaculo.position.y = 7.55;
+
+          const porta = meshPS1(new THREE.BoxGeometry(0.68, 1.25, 0.2), matMadeiraEscura, 0.5);
+          porta.position.set(0, 1.05, 1.38);
+
+          const farolTopo = new THREE.Group();
+          farolTopo.position.y = 5.62;
+          const cristal = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 0), matLuz);
+          const anel = meshPS1(new THREE.CylinderGeometry(0.74, 0.74, 0.12, 8), matOuro, 0.4);
+          anel.position.y = -0.35;
+          farolTopo.add(cristal, anel);
+
+          const auraTopo = new THREE.Mesh(
+            new THREE.SphereGeometry(1.05, 8, 6),
+            new THREE.MeshBasicMaterial({
+              color: isSol ? 0xffbe48 : 0x55ffe0,
+              transparent: true,
+              opacity: 0.24,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          auraTopo.position.y = 5.62;
+
+          visual.add(corpo, cinta, sacada, cupula, pinaculo, porta, farolTopo, auraTopo);
+          obra.farolTopo = farolTopo;
+          obra.auraTopo = auraTopo;
+        }
+      }
+
+      obra.reconstruirEstagio = reconstruirEstagio;
+      reconstruirEstagio(0);
+      obrasColetivas[cfg.faccao] = obra;
+    }
+  }
+  criarMonumentosObras();
+
+  function atualizarObra(faccao, progresso, meta = 100) {
+    const obra = obrasColetivas[faccao === 'umbra' ? 'umbra' : 'solaris'];
+    if (!obra) return;
+    const m = Math.max(1, Number(meta) || 100);
+    const p = Math.max(0, Number(progresso) || 0);
+    obra.progresso = p;
+    obra.meta = m;
+
+    const pct = p / m;
+    const novoEstagio = pct >= 1 ? 2 : (pct >= 0.5 ? 1 : 0);
+    if (novoEstagio !== obra.estagio) {
+      obra.reconstruirEstagio(novoEstagio);
+      obra.animPop = 1.0;
+    }
+
+    const pronto = p >= m;
+    obra.marcador.texto = pronto ? '✨ FAROL PRONTO' : `🏗 FAROL · ${Math.min(m, Math.round(p))}/${m}`;
+    obra.marcador.pos.set(obra.x, novoEstagio === 2 ? 8.2 : (novoEstagio === 1 ? 5.2 : 3.4), obra.z);
+  }
+
+  function animarContribuicaoObra(faccao) {
+    const obra = obrasColetivas[faccao === 'umbra' ? 'umbra' : 'solaris'];
+    if (!obra) return;
+    obra.animPop = 1.0;
+    const isSol = obra.faccao === 'solaris';
+    if (vfx) {
+      vfx.construcao({ x: obra.x, z: obra.z });
+      vfx.emitir(38, {
+        x: obra.x,
+        y: obra.estagio === 2 ? 5.2 : 2.1,
+        z: obra.z,
+        esfera: [0.6, 1.8],
+        velY: [2.2, 5.2],
+        vida: [0.55, 1.15],
+        tam: [0.1, 0.2],
+        tamFim: 0.0,
+        cor: isSol ? 0xffd258 : 0x55ffe0,
+        corFim: 0xffffff,
+        intensidade: 2.6,
+        gravidade: 5.5,
+      });
+    }
+  }
 
   const pisoPref = meshPS1(new THREE.CylinderGeometry(5.6, 5.9, 0.22, 12), matCalcada, 1.2, { castShadow: false });
   pisoPref.position.y = 0.11;
@@ -821,39 +1407,68 @@ export function criarMapaMuralha(opcoes = {}) {
   criarFazenda(-31.0, 0.6, -1);
   criarFazenda(31.0, 0.6, 1);
 
+  // Afloramento de Cristal/Mina por lado nas bordas
+  for (const lado of [-1, 1]) {
+    const mx = lado * 29.5;
+    const mz = 10.5;
+    const my = alturaRelevo(mx, mz);
+    const minaG = new THREE.Group();
+    minaG.position.set(mx, my, mz);
+    const r1 = meshPS1(new THREE.DodecahedronGeometry(0.95, 0), matPedraEscura, 0.7);
+    r1.position.set(0, 0.42, 0);
+    r1.scale.set(1.25, 0.75, 1.1);
+    const r2 = meshPS1(new THREE.DodecahedronGeometry(0.65, 0), matPedra, 0.55);
+    r2.position.set(lado * 0.65, 0.28, -0.45);
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.45, 5), matCristal);
+    c1.position.set(-lado * 0.15, 0.92, 0.10);
+    c1.rotation.set(0.18, 0.4, -lado * 0.22);
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.05, 5), matCristal);
+    c2.position.set(lado * 0.35, 0.74, -0.22);
+    c2.rotation.set(-0.24, 0.1, lado * 0.28);
+    const o1 = meshPS1(new THREE.OctahedronGeometry(0.28, 0), matOuro, 0.35);
+    o1.position.set(-lado * 0.48, 0.52, -0.28);
+    minaG.add(r1, r2, c1, c2, o1);
+    grupo.add(minaG);
+    minas[lado < 0 ? 'solaris' : 'umbra'] = { x: mx, y: my, z: mz };
+  }
+
   let seed = 77;
   const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
+  function pontoNoPlatoIlha(x, z, margem = 0.89) {
+    const ang = Math.atan2(z, x);
+    if (Math.hypot(x, z) > raioIlha(ang) * margem) return false;
+    // Evita trilhas, cabeceiras dos píeres e canteiros dos monumentos nas baías sul
+    if (z > 13.8 && (Math.abs(x + 12.5) < 2.6 || Math.abs(x - 12.5) < 2.6)) return false;
+    if (z > 16.5 && (Math.hypot(x + 16.4, z - 20.5) < 3.6 || Math.hypot(x - 16.4, z - 20.5) < 3.6)) return false;
+    return true;
+  }
+
   // Arbustos e pedras espalhados pelas bordas pra dar vida ao terreno
-  for (let i = 0; i < 45; i++) {
-    const x = (r() - 0.5) * 64;
-    const z = (r() - 0.5) * 44;
+  for (let i = 0; i < 65; i++) {
+    const x = (r() - 0.5) * 76;
+    const z = (r() - 0.5) * 68;
+    if (!pontoNoPlatoIlha(x, z, 0.90)) continue;
     if (Math.abs(x) < 26.5 && Math.abs(z) < 14.5) continue;
     if (Math.abs(x) < 6.0 && z < -19.5 && z > -31.5) continue;
     if (Math.abs(x) < 3.2) continue;
+    if (Math.hypot(Math.abs(x) - 29.5, z - 10.5) < 3.5) continue;
     const ehPedra = i % 2 === 0;
     const deco = meshPS1(
       new THREE.DodecahedronGeometry(0.42 + r() * 0.35, 0),
       ehPedra ? matPedra : matArbusto,
       0.5
     );
-    deco.position.set(x, 0.25, z);
+    deco.position.set(x, alturaRelevo(x, z) + 0.22, z);
     deco.scale.y = 0.65;
     grupo.add(deco);
   }
 
-  // Floresta de pinheiros ao longe
-  for (let i = 0; i < 145; i++) {
-    const x = (r() - 0.5) * 106;
-    const z = (r() - 0.5) * 78;
-    if (Math.abs(x) < 28.5 && Math.abs(z) < 16.5) continue;
-    if (Math.abs(x) < 38.0 && Math.abs(z - 0.6) < 7.0) continue;
-    if (Math.abs(x) < 6.5 && z < -19.0 && z > -32.0) continue;
-    if (Math.abs(x) < 3.2) continue;
-
+  function criarArvorePinheiro(x, z, esc) {
+    const y = Math.max(0, alturaRelevo(x, z) - 0.08);
     const a = new THREE.Group();
-    a.position.set(x, 0, z);
-    a.scale.setScalar(1.05 + r() * 1.15);
+    a.position.set(x, y, z);
+    a.scale.setScalar(esc);
     const tr = meshPS1(new THREE.CylinderGeometry(0.18, 0.28, 1.5, 5), matMadeiraEscura, 0.55);
     tr.position.y = 0.75;
     const matF = r() > 0.5 ? matFolha1 : matFolha2;
@@ -863,6 +1478,43 @@ export function criarMapaMuralha(opcoes = {}) {
     c2.position.y = 3.5;
     a.add(tr, c1, c2);
     grupo.add(a);
+    return { group: a, x, y, z, sway: 0, swayDirX: 0, swayDirZ: 0 };
+  }
+
+  const arvoresCand = { solaris: [], umbra: [] };
+  // Floresta de pinheiros ao longe (apoiados nos relevos da ilha, nunca na água!)
+  for (let i = 0; i < 165; i++) {
+    const x = (r() - 0.5) * 84;
+    const z = (r() - 0.5) * 78;
+    if (!pontoNoPlatoIlha(x, z, 0.88)) continue;
+    if (Math.abs(x) < 28.5 && Math.abs(z) < 16.5) continue;
+    if (Math.abs(x) < 38.0 && Math.abs(z - 0.6) < 7.0) continue;
+    if (Math.abs(x) < 6.5 && z < -19.0 && z > -32.0) continue;
+    if (Math.abs(x) < 3.4) continue;
+    if (Math.hypot(Math.abs(x) - 29.5, z - 10.5) < 3.6) continue;
+
+    const arv = criarArvorePinheiro(x, z, 1.05 + r() * 1.15);
+    if (alturaRelevo(x, z) < 0.85 && Math.hypot(x, z) < 37.5 && Math.abs(x) > 28.5 && z < -5.5) {
+      arvoresCand[x < 0 ? 'solaris' : 'umbra'].push(arv);
+    }
+  }
+
+  for (const faccao of ['solaris', 'umbra']) {
+    const lado = faccao === 'solaris' ? -1 : 1;
+    const cand = arvoresCand[faccao].sort(
+      (a, b) => Math.hypot(a.x - lado * 30.0, a.z + 10.5) - Math.hypot(b.x - lado * 30.0, b.z + 10.5)
+    );
+    arvoresLenhador[faccao].push(...cand.slice(0, 4));
+    const extras = [
+      [lado * 29.6, -9.2],
+      [lado * 31.4, -11.8],
+      [lado * 28.9, -13.4],
+    ];
+    for (const [ex, ez] of extras) {
+      if (arvoresLenhador[faccao].length >= 3) break;
+      if (arvoresLenhador[faccao].some((t) => Math.hypot(t.x - ex, t.z - ez) < 2.4)) continue;
+      arvoresLenhador[faccao].push(criarArvorePinheiro(ex, ez, 1.25));
+    }
   }
 
   // =======================================================
@@ -870,7 +1522,15 @@ export function criarMapaMuralha(opcoes = {}) {
   // =======================================================
   const FASES_ROTINA = ['manha', 'tarde', 'noite'];
   const DURACAO_FASE_S = 18;
-  const TRABALHOS_NPC = ['fazendeiro', 'lenhador', 'mineiro', 'ferreiro', 'guarda'];
+  const TRABALHOS_NPC = ['lenhador', 'ferreiro', 'mineiro', 'fazendeiro', 'construtor'];
+  const ICONES_TRABALHO = {
+    lenhador: '🪓',
+    ferreiro: '⚒',
+    mineiro: '⛏',
+    fazendeiro: '🌾',
+    construtor: '🔨',
+    guarda: '🛡',
+  };
   const unidades = [];
   const pelesDemo = [0xf0c8a8, 0xd2a486, 0xa67454, 0x684532];
   const cabelosDemo = [0x2d201a, 0x121016, 0xd8d4ca, 0x9c3d22, 0xd4a846];
@@ -904,21 +1564,30 @@ export function criarMapaMuralha(opcoes = {}) {
     const loteCasa = lotesFac[idx % Math.max(1, lotesFac.length)] || { x: lado * 15.6, z: -3.6 };
     const trabalho = TRABALHOS_NPC[idx % TRABALHOS_NPC.length];
 
-    pers.root.position.set(loteCasa.x, 0, portaCasaZ(loteCasa));
+    const zInicial = portaCasaZ(loteCasa);
+    pers.root.position.set(loteCasa.x, 0, zInicial);
+    const marcador = registrarMarcador(
+      `npc_${faccao}_${idx}`,
+      '📚',
+      new THREE.Vector3(loteCasa.x, 1.95, zInicial),
+      'bolha_npc'
+    );
     unidades.push({
       pers,
       faccao,
       trabalho,
       loteCasa,
+      marcador,
       idx,
       fase: idx * 1.3,
       acaoCd: 0.6 + (idx % 4) * 0.45,
+      vfxPendente: null,
       alvoGuerraZ: -3.5 + (idx % 6) * 1.35,
     });
   }
 
-  for (let i = 0; i < 6; i++) criarMoradorMapa('solaris', i);
-  for (let i = 0; i < 6; i++) criarMoradorMapa('umbra', i);
+  for (let i = 0; i < 10; i++) criarMoradorMapa('solaris', i);
+  for (let i = 0; i < 10; i++) criarMoradorMapa('umbra', i);
 
   // Personagem real do jogador no Mapa + marcador nítido sobre a cabeça
   const marcadorBonecoJogador = registrarMarcador('boneco_jogador', '@yngxan · 📚 Escola', new THREE.Vector3(0, 2.0, 0), 'boneco_sol');
@@ -960,8 +1629,9 @@ export function criarMapaMuralha(opcoes = {}) {
     const mapTrab = {
       fazendeiro: '🌾 Fazenda',
       lenhador: '🪓 Mata',
-      mineiro: '⛏ Mata',
-      ferreiro: '⚒ Oficina',
+      mineiro: '⛏ Mina',
+      ferreiro: '⚒ Forja',
+      construtor: '🔨 Obra',
       guarda: '🛡 Muralha',
     };
     return `${st.arroba} · ${mapTrab[st.trabalho] || '⚒ Trabalho'}`;
@@ -1175,42 +1845,128 @@ export function criarMapaMuralha(opcoes = {}) {
     return { x: 0, y: 0, z: 0 };
   }
 
-  function getAlvoRotina(faccao, trabalho, fase, slotIdx, loteCasa, t) {
+  function getAlvoRotina(faccao, trabalho, fase, slotIdx, loteCasa, t, noiteNaPraca = false) {
     const lado = faccao === 'solaris' ? -1 : 1;
     if (fase === 'manha') {
-      const col = (slotIdx % 3) - 1;
-      const row = Math.floor(slotIdx / 3) % 2;
+      const col = (slotIdx % 5) - 2;
+      const row = Math.floor(slotIdx / 5) % 2;
       const bonecoAlvoX = lado * 10.5 + (col < 0 ? -1.55 : 1.55);
       return {
-        x: lado * 10.5 + col * 1.45,
-        z: 1.35 + (row === 0 ? -0.45 : 0.9),
+        x: lado * 10.5 + col * 0.95,
+        z: row === 0 ? 0.45 : 2.35,
         miraX: bonecoAlvoX,
         miraZ: 1.35,
         ageNoLocal: true,
+        tipoAcao: 'treino',
       };
     }
     if (fase === 'tarde') {
       if (trabalho === 'fazendeiro') {
-        const offX = Math.sin(t * 0.45 + slotIdx * 1.7) * 1.8;
-        const offZ = ((slotIdx % 3) - 1) * 1.1;
-        return { x: lado * 31.0 + offX, z: 0.6 + offZ, ageNoLocal: true };
+        const passo = Math.floor(t / 3.2) + slotIdx * 3;
+        const colF = ((passo * 37) % 5) - 2;
+        const rowF = ((passo * 19) % 5) - 2;
+        const fx = lado * 31.0 + colF * 1.05;
+        const fz = 0.6 + rowF * 0.72;
+        return {
+          x: fx,
+          z: fz,
+          miraX: lado * 31.0,
+          miraZ: 0.6,
+          ageNoLocal: true,
+          tipoAcao: 'fazendeiro',
+          alvoVfx: { x: fx, y: 0.55, z: fz },
+        };
       }
-      if (trabalho === 'lenhador' || trabalho === 'mineiro') {
-        const ladoMata = trabalho === 'lenhador' ? -1 : 1;
-        const offX = ((slotIdx % 2) - 0.5) * 1.3;
-        const offZ = Math.cos(t * 0.4 + slotIdx * 1.3) * 1.0;
-        return { x: lado * 26.5 + offX, z: ladoMata * 8.5 + offZ, ageNoLocal: true };
+      if (trabalho === 'lenhador') {
+        const listaArv = arvoresLenhador[faccao] || [];
+        const arv = listaArv[slotIdx % Math.max(1, listaArv.length)];
+        if (arv) {
+          const vx = lado * 24.0 - arv.x;
+          const vz = -4.0 - arv.z;
+          const vLen = Math.hypot(vx, vz) || 1;
+          return {
+            x: arv.x + (vx / vLen) * 1.35,
+            z: arv.z + (vz / vLen) * 1.35,
+            miraX: arv.x,
+            miraZ: arv.z,
+            ageNoLocal: true,
+            tipoAcao: 'lenhador',
+            arvore: arv,
+          };
+        }
+      }
+      if (trabalho === 'mineiro') {
+        const m = minas[faccao];
+        if (m) {
+          const baseAng = Math.atan2(2.0 - m.z, lado * 24.0 - m.x);
+          const ang = baseAng + (slotIdx % 2 === 0 ? -0.45 : 0.45);
+          return {
+            x: m.x + Math.cos(ang) * 1.45,
+            z: m.z + Math.sin(ang) * 1.45,
+            miraX: m.x,
+            miraZ: m.z,
+            ageNoLocal: true,
+            tipoAcao: 'mineiro',
+            alvoVfx: { x: m.x, y: m.y + 0.65, z: m.z },
+          };
+        }
+      }
+      if (trabalho === 'ferreiro') {
+        const f = forjas[faccao];
+        if (f) {
+          const offAng = slotIdx % 2 === 0 ? -0.35 : 0.75;
+          return {
+            x: f.bigornaX - lado * Math.sin(offAng) * 0.95,
+            z: f.bigornaZ - Math.cos(offAng) * 0.95,
+            miraX: f.bigornaX,
+            miraZ: f.bigornaZ,
+            ageNoLocal: true,
+            tipoAcao: 'ferreiro',
+            alvoVfx: { x: f.bigornaX, y: f.bigornaY, z: f.bigornaZ },
+          };
+        }
+      }
+      if (trabalho === 'construtor') {
+        const obras = lotes.filter((l) => l.faccao === faccao && !l.ocupado);
+        const poolObra = obras.length > 0 ? obras : lotes.filter((l) => l.faccao === faccao);
+        const obra = poolObra[slotIdx % Math.max(1, poolObra.length)] || loteCasa;
+        const ox = obra ? obra.x + (slotIdx % 2 === 0 ? -1.35 : 1.35) : lado * 15.6;
+        const oz = obra ? portaCasaZ(obra) : 1.8;
+        return {
+          x: ox,
+          z: oz,
+          miraX: obra ? obra.x : ox,
+          miraZ: obra ? obra.z : oz,
+          ageNoLocal: true,
+          tipoAcao: 'construtor',
+          alvoVfx: { x: obra ? obra.x : ox, y: 0.55, z: obra ? obra.z : oz },
+        };
       }
       if (trabalho === 'guarda') {
         const zPat = Math.sin(t * 0.52 + slotIdx * 1.9) * 5.0;
         return { x: lado * 4.0, z: zPat, miraX: 0, miraZ: zPat, ageNoLocal: false };
       }
-      // ferreiro (praça/oficina)
       const offX = ((slotIdx % 2) - 0.5) * 1.2;
       const offZ = Math.sin(t * 0.5 + slotIdx) * 0.8;
       return { x: lado * 12.5 + offX, z: 2.0 + offZ, ageNoLocal: true };
     }
-    // noite -> frente da própria casa/lote
+    // noite -> metade se reúne em círculo na Praça Central em volta da fogueira; metade descansa em casa
+    if (noiteNaPraca && slotIdx % 2 === 1) {
+      const idxPraca = Math.floor(slotIdx / 2) % 5;
+      const angsPraca = [-0.35, 0.45, 1.25, 2.05, 2.60];
+      const ang = angsPraca[idxPraca];
+      const rPraca = 2.05;
+      const fxFogo = lado * 10.5;
+      const fzFogo = 1.4;
+      return {
+        x: fxFogo - lado * Math.cos(ang) * rPraca,
+        z: fzFogo + Math.sin(ang) * rPraca,
+        miraX: fxFogo,
+        miraZ: fzFogo,
+        ageNoLocal: false,
+        gestoFogo: true,
+      };
+    }
     const lx = loteCasa ? loteCasa.x : lado * 15.6;
     const lz = loteCasa ? loteCasa.z : -3.6;
     const frenteZ = portaCasaZ(loteCasa || { x: lx, z: lz });
@@ -1241,29 +1997,39 @@ export function criarMapaMuralha(opcoes = {}) {
 
   // ===== CICLO DIA / TARDE / NOITE COM TRANSIÇÃO SUAVE =====
   const C = (h) => new THREE.Color(h);
+  function posAstro(ang, alvo) {
+    return alvo.set(
+      Math.cos(ang) * 86,
+      Math.sin(ang) * 56,
+      -66 - Math.abs(Math.sin(ang)) * 18
+    );
+  }
   const PRESETS_LUZ = {
     manha: {
       ceu: C(0x6ea6dc), nevoa: C(0x8ec0e8), perto: 66, longe: 185,
       sol: 2.55, corSol: C(0xfff2d8), posSol: new THREE.Vector3(22, 34, 18),
       bounce: 0.78, corBounce: C(0x88bcff), lua: 0.0,
-      janela: 0.35, fogo: 2.0, discoSol: 1, discoLua: 0, estrelas: 0,
-      corDiscoSol: C(0xffe896), posDiscoSol: new THREE.Vector3(16, 24, -40),
+      janela: 0.35, fogo: 2.0, discoSol: 1, discoLua: 0, estrelas: 0.0,
+      angSol: 0.48, angLua: 4.35,
+      corDiscoSol: C(0xffe896), posDiscoSol: posAstro(0.48, new THREE.Vector3()),
       bloom: 0.45, saturacao: 1.0, vinheta: 0.22,
     },
     tarde: {
       ceu: C(0xd98c62), nevoa: C(0xe6a77a), perto: 52, longe: 165,
       sol: 2.1, corSol: C(0xffb06a), posSol: new THREE.Vector3(34, 13, 6),
       bounce: 0.55, corBounce: C(0x9a7cff), lua: 0.0,
-      janela: 0.95, fogo: 3.2, discoSol: 1, discoLua: 0.25, estrelas: 0,
-      corDiscoSol: C(0xff9a4a), posDiscoSol: new THREE.Vector3(28, 9, -36),
+      janela: 0.95, fogo: 3.2, discoSol: 1, discoLua: 0.35, estrelas: 0.2,
+      angSol: 2.68, angLua: 0.18,
+      corDiscoSol: C(0xff9a4a), posDiscoSol: posAstro(2.68, new THREE.Vector3()),
       bloom: 0.7, saturacao: 1.12, vinheta: 0.32,
     },
     noite: {
       ceu: C(0x100d22), nevoa: C(0x15112c), perto: 36, longe: 98,
       sol: 0.0, corSol: C(0xff8a50), posSol: new THREE.Vector3(36, 4, 0),
       bounce: 0.25, corBounce: C(0x5a6cff), lua: 1.15,
-      janela: 1.7, fogo: 5.8, discoSol: 0, discoLua: 1, estrelas: 1,
-      corDiscoSol: C(0xff6a30), posDiscoSol: new THREE.Vector3(30, 2, -34),
+      janela: 1.7, fogo: 5.8, discoSol: 0, discoLua: 1, estrelas: 1.0,
+      angSol: 3.92, angLua: 1.92,
+      corDiscoSol: C(0xff6a30), posDiscoSol: posAstro(3.92, new THREE.Vector3()),
       bloom: 1.05, saturacao: 0.92, vinheta: 0.48,
     },
   };
@@ -1272,17 +2038,29 @@ export function criarMapaMuralha(opcoes = {}) {
   for (const [k, v] of Object.entries(PRESETS_LUZ.manha)) luzAtual[k] = v && v.clone ? v.clone() : v;
   let luzAlvo = PRESETS_LUZ.manha;
 
+  let tempoCeu = 0;
   function aplicarLuz() {
     const L = luzAtual;
-    sol.visible = L.discoSol > 0.01;
-    sol.material.opacity = L.discoSol;
-    sol.material.color.copy(L.corDiscoSol).multiplyScalar(2.8);
-    sol.position.copy(L.posDiscoSol);
-    lua.visible = L.discoLua > 0.01;
-    lua.material.opacity = L.discoLua;
-    lua.material.color.setRGB(1.5, 1.6, 1.9);
+    posAstro(L.angSol, solGrupo.position);
+    L.posDiscoSol.copy(solGrupo.position);
+    solGrupo.visible = L.discoSol > 0.01 && solGrupo.position.y > -8;
+    solCoreMat.opacity = L.discoSol;
+    solCoreMat.color.copy(L.corDiscoSol).multiplyScalar(2.4);
+    solHaloInMat.color.copy(L.corDiscoSol);
+    solHaloInMat.opacity = 0.30 * L.discoSol;
+    solHaloOutMat.opacity = 0.13 * L.discoSol;
+
+    posAstro(L.angLua, luaGrupo.position);
+    luaGrupo.visible = L.discoLua > 0.01 && luaGrupo.position.y > -8;
+    luaCoreMat.opacity = L.discoLua;
+    luaCoreMat.color.setRGB(1.4, 1.55, 1.85);
+    luaAuraInMat.opacity = 0.24 * L.discoLua;
+    luaAuraOutMat.opacity = 0.10 * L.discoLua;
+
     estrelasGrupo.visible = L.estrelas > 0.01;
-    matEstrela.opacity = L.estrelas;
+    for (const c of camadasEstrelas) {
+      c.mat.opacity = L.estrelas * (0.82 + 0.18 * Math.sin(tempoCeu * c.vel + c.fase));
+    }
     luzSolDia.intensity = L.sol;
     luzSolDia.color.copy(L.corSol);
     luzSolDia.position.copy(L.posSol);
@@ -1308,10 +2086,18 @@ export function criarMapaMuralha(opcoes = {}) {
 
   function interpolarLuz(k) {
     for (const [chave, alvo] of Object.entries(luzAlvo)) {
+      if (chave === 'posDiscoSol') continue;
       const atual = luzAtual[chave];
-      if (typeof alvo === 'number') luzAtual[chave] = atual + (alvo - atual) * k;
-      else if (alvo.isColor) atual.lerp(alvo, k);
-      else if (alvo.isVector3) atual.lerp(alvo, k);
+      if (chave === 'angSol' || chave === 'angLua') {
+        const delta = Math.atan2(Math.sin(alvo - atual), Math.cos(alvo - atual));
+        luzAtual[chave] = atual + delta * k;
+      } else if (typeof alvo === 'number') {
+        luzAtual[chave] = atual + (alvo - atual) * k;
+      } else if (alvo.isColor) {
+        atual.lerp(alvo, k);
+      } else if (alvo.isVector3) {
+        atual.lerp(alvo, k);
+      }
     }
   }
 
@@ -1375,7 +2161,88 @@ export function criarMapaMuralha(opcoes = {}) {
     if (prefeitoNpc.setFalando) prefeitoNpc.setFalando(ativo);
   }
 
-  function moverPersonagemRotina(ent, alvo, dt, vel, intervaloAcao) {
+  function dispararVfxAcaoRotina(ent, alvo) {
+    if (!vfx) return;
+    const pos = ent.pers.root.position;
+    const ry = ent.pers.root.rotation.y;
+    const tipo = alvo?.tipoAcao;
+
+    if (tipo === 'lenhador' && alvo.arvore) {
+      const arv = alvo.arvore;
+      arv.sway = 1.0;
+      arv.swayDirX = Math.sin(ry);
+      arv.swayDirZ = Math.cos(ry);
+      vfx.emitir(12, {
+        x: arv.x, y: arv.y + 2.2, z: arv.z, raio: 0.68,
+        vel: [0, [-0.4, 0.5], 0], espalha: 1.4,
+        vida: [0.5, 0.95], tam: [0.07, 0.12], tamFim: 0.02,
+        cor: 0x7be058, corFim: 0x2f6b2c, intensidade: 1.8, gravidade: 2.8, arrasto: 1.2,
+      });
+      vfx.poeiraQueda({ x: arv.x, y: arv.y + 0.3, z: arv.z }, 0x5c7a44);
+      return;
+    }
+    if (tipo === 'ferreiro' && alvo.alvoVfx) {
+      const pt = alvo.alvoVfx;
+      vfx.emitir(16, {
+        x: pt.x, y: pt.y + 0.08, z: pt.z,
+        esfera: [1.3, 2.9], esferaCima: true,
+        vida: [0.32, 0.62], tam: [0.05, 0.09], tamFim: 0.0,
+        cor: 0xffe280, corFim: 0xff6a10, intensidade: 3.4, intensidadeFim: 1.6,
+        gravidade: 6.5, arrasto: 1.4,
+      });
+      return;
+    }
+    if (tipo === 'mineiro' && alvo.alvoVfx) {
+      const pt = alvo.alvoVfx;
+      vfx.emitir(10, {
+        x: pt.x, y: pt.y, z: pt.z,
+        esfera: [1.2, 2.7], esferaCima: true,
+        vida: [0.35, 0.68], tam: [0.06, 0.10], tamFim: 0.0,
+        cor: 0x7affff, corFim: 0x22c8ff, intensidade: 3.2,
+        gravidade: 5.0, arrasto: 1.4,
+      });
+      vfx.emitir(7, {
+        x: pt.x, y: pt.y, z: pt.z,
+        esfera: [1.0, 2.3], esferaCima: true,
+        vida: [0.32, 0.62], tam: [0.05, 0.09], tamFim: 0.0,
+        cor: 0xffe26a, corFim: 0xffa820, intensidade: 2.8,
+        gravidade: 5.5, arrasto: 1.4,
+      });
+      return;
+    }
+    if (tipo === 'fazendeiro' && alvo.alvoVfx) {
+      const pt = alvo.alvoVfx;
+      vfx.emitir(12, {
+        x: pt.x, y: pt.y, z: pt.z, raio: 0.45,
+        vel: [0, [0.8, 1.8], 0], espalha: 0.5,
+        vida: [0.6, 1.1], tam: [0.06, 0.10], tamFim: 0.0,
+        cor: 0xfff090, corFim: 0xffb828, intensidade: 2.8, arrasto: 1.0, osc: [0.06, 0.18],
+      });
+      return;
+    }
+    if (tipo === 'construtor' && alvo.alvoVfx) {
+      const pt = alvo.alvoVfx;
+      vfx.emitir(10, {
+        aditivo: false,
+        x: pt.x, y: pt.y, z: pt.z, raio: 0.5,
+        vel: [0, [0.45, 1.05], 0], espalha: 0.85,
+        vida: [0.8, 1.4], tam: [0.22, 0.36], tamFim: [0.55, 0.85],
+        cor: 0xb09e84, corFim: 0xd0c4b2, alfa: [0.32, 0.48], arrasto: 1.4,
+      });
+      vfx.emitir(6, {
+        x: pt.x, y: pt.y + 0.25, z: pt.z,
+        esfera: [0.8, 1.6], esferaCima: true,
+        vida: [0.25, 0.45], tam: [0.04, 0.07], tamFim: 0.0,
+        cor: 0xffe098, corFim: 0xffa030, intensidade: 2.4, gravidade: 4.5,
+      });
+      return;
+    }
+
+    const cor = (ent.faccao || ent.estadoSnapshot?.faccao) === 'umbra' ? 0x66ffe0 : 0xffa030;
+    vfx.impacto(pos, Math.sin(ry), Math.cos(ry), cor);
+  }
+
+  function moverPersonagemRotina(ent, alvo, dt, vel, intervaloAcao, t = 0) {
     const pos = ent.pers.root.position;
     const dx = alvo.x - pos.x;
     const dz = alvo.z - pos.z;
@@ -1386,12 +2253,33 @@ export function criarMapaMuralha(opcoes = {}) {
       const passo = Math.min(dist, vel * dt);
       pos.x += (dx / dist) * passo;
       pos.z += (dz / dist) * passo;
+      pos.y = 0;
       ent.pers.root.rotation.y = Math.atan2(dx, dz);
     } else if (alvo.miraX !== undefined && alvo.miraZ !== undefined) {
       const mdx = alvo.miraX - pos.x;
       const mdz = alvo.miraZ - pos.z;
+      let yawBase = ent.pers.root.rotation.y;
       if (Math.hypot(mdx, mdz) > 0.05) {
-        ent.pers.root.rotation.y = Math.atan2(mdx, mdz);
+        yawBase = Math.atan2(mdx, mdz);
+      }
+      if (alvo.gestoFogo) {
+        const f = ent.fase || 0;
+        ent.pers.root.rotation.y = yawBase + Math.sin(t * 2.1 + f) * 0.22;
+        pos.y = Math.max(0, Math.sin(t * 4.4 + f) * 0.028);
+      } else {
+        ent.pers.root.rotation.y = yawBase;
+        pos.y = 0;
+      }
+    } else {
+      pos.y = 0;
+    }
+
+    if (ent.vfxPendente) {
+      ent.vfxPendente.t -= dt;
+      if (ent.vfxPendente.t <= 0) {
+        const pend = ent.vfxPendente;
+        ent.vfxPendente = null;
+        dispararVfxAcaoRotina(ent, pend.alvo);
       }
     }
 
@@ -1400,12 +2288,7 @@ export function criarMapaMuralha(opcoes = {}) {
       if (ent.acaoCd <= 0) {
         ent.acaoCd = intervaloAcao;
         if (ent.pers.dispararAcao) ent.pers.dispararAcao();
-        // Faíscas de golpe (treino / guerra) na frente do boneco
-        if (vfx) {
-          const ry = ent.pers.root.rotation.y;
-          const cor = (ent.faccao || ent.estadoSnapshot?.faccao) === 'umbra' ? 0x66ffe0 : 0xffa030;
-          setTimeout(() => vfx.impacto(pos, Math.sin(ry), Math.cos(ry), cor), 180);
-        }
+        if (vfx) ent.vfxPendente = { t: 0.18, alvo };
       }
     }
     ent.pers.atualizar(dt, andando);
@@ -1440,16 +2323,41 @@ export function criarMapaMuralha(opcoes = {}) {
   }
 
   function atualizar(dt, t, foco) {
+    tempoCeu = t;
     // Transição suave de luz (constante de tempo ~0.9s → quase completa em ~3s)
     interpolarLuz(1 - Math.exp(-dt / 0.9));
     aplicarLuz();
     atualizarVFX(dt, foco);
     if (vfx) vfx.atualizar(dt);
 
+    // Ondulação suave da água PS1 ao redor da ilha + respiração da espuma na borda
+    for (let i = 0; i < posAgua.count; i++) {
+      const wx = baseAguaXZ[i * 2];
+      const wz = baseAguaXZ[i * 2 + 1];
+      posAgua.setY(i, Math.sin(wx * 0.16 + t * 1.35) * 0.10 + Math.cos(wz * 0.19 - t * 1.05) * 0.08);
+    }
+    posAgua.needsUpdate = true;
+    const pulsoEspuma = Math.sin(t * 2.1);
+    espumaAnel.scale.set(1 + pulsoEspuma * 0.012, 1, 1 + pulsoEspuma * 0.012);
+    matEspuma.opacity = 0.44 + pulsoEspuma * 0.13;
+
     orbePref.rotation.y = t * 1.4;
     prefeitoNpc.atualizar(dt, false);
     entradaDungeon.atualizar(dt, t);
     for (const p of pasMoinho) p.rotation.z -= dt * 0.9;
+    for (const arr of [arvoresLenhador.solaris, arvoresLenhador.umbra]) {
+      for (const arv of arr) {
+        if (arv.sway > 0) {
+          arv.sway = Math.max(0, arv.sway - dt * 2.8);
+          const osc = Math.sin(arv.sway * Math.PI * 3.5) * arv.sway * 0.14;
+          arv.group.rotation.z = -arv.swayDirX * osc;
+          arv.group.rotation.x = arv.swayDirZ * osc;
+        } else if (arv.group.rotation.x !== 0 || arv.group.rotation.z !== 0) {
+          arv.group.rotation.x = 0;
+          arv.group.rotation.z = 0;
+        }
+      }
+    }
     chamas.forEach((c, i) => {
       c.scale.set(1, 0.85 + Math.sin(t * (12 + i * 3)) * 0.25, 1);
       c.rotation.y = t * 2.4;
@@ -1466,6 +2374,28 @@ export function criarMapaMuralha(opcoes = {}) {
         if (l.animSubir <= 0) l.vfxSubindo = false;
         const s = 1 - l.animSubir;
         l.casaContainer.scale.y = Math.max(0.05, s + Math.sin(s * Math.PI) * 0.16);
+      }
+    }
+
+    for (const obra of Object.values(obrasColetivas)) {
+      if (obra.animPop > 0) {
+        obra.animPop = Math.max(0, obra.animPop - dt * 2.6);
+        const s = 1 + Math.sin(obra.animPop * Math.PI) * 0.12;
+        obra.visual.scale.set(s, s, s);
+      } else if (obra.visual.scale.x !== 1) {
+        obra.visual.scale.set(1, 1, 1);
+      }
+      if (obra.farolTopo) {
+        obra.farolTopo.rotation.y = t * 1.8;
+        if (obra.auraTopo) {
+          const pulso = 1 + Math.sin(t * 3.4) * 0.16;
+          obra.auraTopo.scale.setScalar(pulso);
+        }
+        if (vfx && Math.random() < dt * 7) {
+          const pLuz = { x: obra.x, y: 5.6, z: obra.z };
+          if (obra.faccao === 'solaris') vfx.faiscasFogo(pLuz, dt, 0.9);
+          else vfx.chamaCristal(pLuz, dt, 0.9);
+        }
       }
     }
 
@@ -1512,7 +2442,10 @@ export function criarMapaMuralha(opcoes = {}) {
           miraX: 0,
           miraZ: u.alvoGuerraZ,
           ageNoLocal: true,
-        }, dt, 4.8, 1.05);
+        }, dt, 4.8, 1.05, t);
+        const p = u.pers.root.position;
+        u.marcador.texto = '⚔';
+        u.marcador.pos.set(p.x, 1.95, p.z);
       }
       if (bonecoJogador) {
         const st = bonecoJogador.estadoSnapshot;
@@ -1523,7 +2456,7 @@ export function criarMapaMuralha(opcoes = {}) {
           miraX: 0,
           miraZ: bonecoJogador.alvoGuerraZ,
           ageNoLocal: true,
-        }, dt, 5.0, 0.95);
+        }, dt, 5.0, 0.95, t);
         atualizarMarcadorBonecoJogador();
       }
       for (const ent of jogadoresOnline.values()) {
@@ -1534,7 +2467,7 @@ export function criarMapaMuralha(opcoes = {}) {
           miraX: 0,
           miraZ: ent.alvoGuerraZ,
           ageNoLocal: true,
-        }, dt, 4.8, 1.0);
+        }, dt, 4.8, 1.0, t);
         const p = ent.pers.root.position;
         ent.marcador.pos.set(p.x, 1.95, p.z);
       }
@@ -1579,16 +2512,21 @@ export function criarMapaMuralha(opcoes = {}) {
       }
 
       for (const u of unidades) {
-        const alvo = getAlvoRotina(u.faccao, u.trabalho, estado.faseRotina, u.idx, u.loteCasa, t);
-        moverPersonagemRotina(u, alvo, dt, 3.4, 2.0 + (u.idx % 3) * 0.4);
+        const alvo = getAlvoRotina(u.faccao, u.trabalho, estado.faseRotina, u.idx, u.loteCasa, t, true);
+        moverPersonagemRotina(u, alvo, dt, 3.4, 2.0 + (u.idx % 3) * 0.4, t);
+        const p = u.pers.root.position;
+        if (estado.faseRotina === 'manha') u.marcador.texto = '📚';
+        else if (estado.faseRotina === 'tarde') u.marcador.texto = ICONES_TRABALHO[u.trabalho] || '⚒';
+        else u.marcador.texto = u.idx % 2 === 1 ? '🔥' : '💤';
+        u.marcador.pos.set(p.x, 1.95, p.z);
       }
 
       if (bonecoJogador) {
         const st = bonecoJogador.estadoSnapshot;
         const lote = loteJogadorAtual
           || lotes.find((l) => l.faccao === st.faccao && l.loteLocal === (st.loteLocal % coordsLotes.length));
-        const alvoJ = getAlvoRotina(st.faccao, st.trabalho, estado.faseRotina, 1, lote, t);
-        moverPersonagemRotina(bonecoJogador, alvoJ, dt, 3.8, 1.8);
+        const alvoJ = getAlvoRotina(st.faccao, st.trabalho, estado.faseRotina, 0, lote, t, false);
+        moverPersonagemRotina(bonecoJogador, alvoJ, dt, 3.8, 1.8, t);
         atualizarMarcadorBonecoJogador();
       }
 
@@ -1596,8 +2534,8 @@ export function criarMapaMuralha(opcoes = {}) {
         const st = ent.snapshot;
         const alvoO = ent.alvoPos
           ? { x: ent.alvoPos.x, z: ent.alvoPos.z, ageNoLocal: false }
-          : getAlvoRotina(st.faccao, st.trabalho || 'fazendeiro', estado.faseRotina, ent.slotIdx, ent.loteCasa, t);
-        moverPersonagemRotina(ent, alvoO, dt, 4.0, 2.0);
+          : getAlvoRotina(st.faccao, st.trabalho || 'fazendeiro', estado.faseRotina, ent.slotIdx, ent.loteCasa, t, false);
+        moverPersonagemRotina(ent, alvoO, dt, 4.0, 2.0, t);
         const p = ent.pers.root.position;
         ent.marcador.pos.set(p.x, 1.95, p.z);
       }
@@ -1621,6 +2559,8 @@ export function criarMapaMuralha(opcoes = {}) {
     getFogos,
     sincronizarBonecoJogador,
     sincronizarJogadoresOnline,
+    atualizarObra,
+    animarContribuicaoObra,
     getPosBonecoJogador,
     setPrefeitoFalando,
     iniciarGuerra,

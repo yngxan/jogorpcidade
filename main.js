@@ -6,7 +6,7 @@ import { criarMapaMuralha } from './mapa.js';
 import { criarSkin, criarPet, criarBossLich, criarBossAranha } from './skins3d.js';
 import { criarArenaDungeon } from './dungeon3d.js';
 import { criarVFX3D } from './vfx3d.js';
-import { TRABALHOS, NOMES_CASAS, criarMoradorEstado, desenharCarteiraCanvas } from './economia.js';
+import { TRABALHOS, NOMES_CASAS, criarMoradorEstado, desenharCarteiraCanvas, getObrasLocal, setObrasLocal } from './economia.js';
 import { criarChat } from './chat.js';
 import { criarClienteRede } from './net.js';
 import { criarVFX } from './vfx.js';
@@ -25,7 +25,7 @@ const cena = new THREE.Scene();
 cena.background = new THREE.Color(0x6ea6dc);
 cena.fog = new THREE.Fog(0x8ec0e8, 62, 175);
 
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 160);
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 340);
 
 const luzAmb = new THREE.HemisphereLight(0xaad0ff, 0x423526, 0.85);
 cena.add(luzAmb);
@@ -372,6 +372,12 @@ window.addEventListener('reinos:missao', (e) => {
   }
 });
 
+window.addEventListener('reinos:obra', (e) => {
+  const { tipo } = e.detail || {};
+  if (tipo === 'concluida') sfx.monumentoPronto();
+  else if (tipo === 'contribuir') sfx.contribuirObra();
+});
+
 // ============================================================
 // CHAT RETRÔ PS1 (GLOBAL + CLÃ COM TAGS DE LEVEL E CLASSE)
 // ============================================================
@@ -491,6 +497,22 @@ net.onEvento((ev) => {
         semRespawnLocal: true,
       });
     }
+    return;
+  }
+  if (ev.tipo === 'obras_estado' && ev.obras) {
+    const antesFac = ev.faccao ? (obrasEstado[ev.faccao] || 0) : 0;
+    obrasEstado = setObrasLocal(ev.obras);
+    sincronizarObrasMapa();
+    if (ev.autor && ev.autor !== morador.estado.arroba && ev.faccao) {
+      mapa.animarContribuicaoObra(ev.faccao);
+      const meta = obrasEstado.meta || 100;
+      const agora = obrasEstado[ev.faccao] || 0;
+      if (antesFac < meta && agora >= meta) {
+        const nomeF = ev.faccao === 'umbra' ? 'Farol Umbral' : 'Farol Solar';
+        toastEco(`✨ ${ev.autor} concluiu o ${nomeF} (+15% Ouro/XP)!`);
+      }
+    }
+    atualizarHudGeral();
   }
 });
 atualizarPresencaHUD();
@@ -593,12 +615,13 @@ chat.onNovaMensagem((msg) => {
 const domRotulos = new Map();
 const projVec = new THREE.Vector3();
 
-function prioridadeRotulo(id) {
-  if (id === 'boneco_jogador') return 0;
-  if (id === 'jogador') return 1;
-  if (id === 'npc_prefeito') return 2;
-  if (id === 'dungeon_lich') return 3;
-  if (id === 'prefeitura') return 4;
+function prioridadeRotulo(m) {
+  if (m.id === 'boneco_jogador') return 0;
+  if (m.id === 'jogador') return 1;
+  if (m.id === 'npc_prefeito') return 2;
+  if (m.id === 'dungeon_lich' || m.id.startsWith('obra_')) return 3;
+  if (m.id === 'prefeitura') return 4;
+  if (m.estilo === 'bolha_npc') return 6;
   return 5;
 }
 
@@ -618,6 +641,7 @@ function atualizarRotulosHTML() {
   const marTop = (emReels || hudLimpo) ? 10 : 52;
   const marBase = (emReels || hudLimpo) ? 10 : 55;
   const limiteVagaDist = ehMob ? 10.5 : 26;
+  const limiteBolhaNpcDist = ehMob ? 14 : 19;
 
   const ativosIds = new Set();
   const visiveis = [];
@@ -631,17 +655,26 @@ function atualizarRotulosHTML() {
         el.addEventListener('click', () => abrirDialogoPrefeito('saudacao'));
       } else if (m.id === 'dungeon_lich') {
         el.addEventListener('click', () => abrirTela('dungeon'));
+      } else if (m.id === 'obra_solaris' || m.id === 'obra_umbra') {
+        const facObra = m.id === 'obra_umbra' ? 'umbra' : 'solaris';
+        el.addEventListener('click', () => {
+          sfx.clique();
+          setSeguirBoneco(false);
+          vooAlvo = { x: m.pos.x, y: 1.5, z: m.pos.z, dist: 14.5, pitch: 0.44 };
+          abrirCardObra(facObra);
+        });
       }
       rotulos3dEl.appendChild(el);
       domRotulos.set(m.id, el);
     }
 
-    const prio = prioridadeRotulo(m.id);
+    const prio = prioridadeRotulo(m);
     const ehSecundario = prio > 4;
     const ehEscolaOuFazenda = m.id.startsWith('escola_') || m.estilo === 'fazenda';
     if (
       !m.ativo
       || (m.estilo === 'vaga' && camDist > limiteVagaDist)
+      || (m.estilo === 'bolha_npc' && camDist >= limiteBolhaNpcDist)
       || (ehMob && camDist > 15 && ehEscolaOuFazenda)
       || (hudLimpo && ehSecundario)
     ) {
@@ -672,9 +705,10 @@ function atualizarRotulosHTML() {
       item.el.style.display = 'none';
       continue;
     }
-    item.el.textContent = item.m.texto;
-    item.el.className = `rotulo-3d ${item.m.estilo}`;
-    item.el.style.display = 'block';
+    if (item.el.textContent !== item.m.texto) item.el.textContent = item.m.texto;
+    const cls = `rotulo-3d ${item.m.estilo}`;
+    if (item.el.className !== cls) item.el.className = cls;
+    item.el.style.display = item.m.estilo === 'bolha_npc' ? 'flex' : 'block';
     item.el.style.left = `${Math.round(item.sx)}px`;
     item.el.style.top = `${Math.round(item.sy)}px`;
   }
@@ -718,8 +752,123 @@ function falarTextoPrefeito(texto) {
   }, 22);
 }
 
+const cardObra = document.getElementById('card-obra');
+const obraTitEl = document.getElementById('obra-tit');
+const obraSubEl = document.getElementById('obra-sub');
+const obraBarFillEl = document.getElementById('obra-bar-fill');
+const obraBarTxtEl = document.getElementById('obra-bar-txt');
+const obraDescEl = document.getElementById('obra-desc');
+const btnContribuirObra = document.getElementById('btn-contribuir-obra');
+const btnFecharObra = document.getElementById('btn-fechar-obra');
+
+let obrasEstado = getObrasLocal();
+let obraSelecionada = 'solaris';
+
+function sincronizarObrasMapa() {
+  const meta = obrasEstado.meta || 100;
+  mapa.atualizarObra('solaris', obrasEstado.solaris || 0, meta);
+  mapa.atualizarObra('umbra', obrasEstado.umbra || 0, meta);
+  if (cardObra?.classList.contains('aberto')) {
+    renderizarCardObra();
+  }
+}
+
+function renderizarCardObra() {
+  if (!cardObra) return;
+  const fac = obraSelecionada === 'umbra' ? 'umbra' : 'solaris';
+  const meta = obrasEstado.meta || 100;
+  const prog = Math.min(meta, Math.max(0, obrasEstado[fac] || 0));
+  const pronto = prog >= meta;
+  const pct = Math.min(100, Math.round((prog / meta) * 100));
+
+  cardObra.classList.toggle('umbra', fac === 'umbra');
+  if (obraTitEl) {
+    obraTitEl.textContent = fac === 'umbra' ? '🏗 Farol Umbral do Porto' : '🏗 Farol Solar do Porto';
+  }
+  if (obraSubEl) {
+    obraSubEl.textContent = pronto
+      ? `✨ Monumento Concluído · ${fac === 'umbra' ? 'Cidade Umbra' : 'Cidade Solaris'}`
+      : `Obra Coletiva · ${fac === 'umbra' ? 'Cidade Umbra' : 'Cidade Solaris'} (${pct}%)`;
+  }
+  if (obraBarFillEl) obraBarFillEl.style.width = `${pct}%`;
+  if (obraBarTxtEl) obraBarTxtEl.textContent = `${prog} / ${meta} Ouro`;
+  if (obraDescEl) {
+    obraDescEl.textContent = pronto
+      ? 'Monumento ativo! Todos do reino ganham +15% Ouro e +15% XP em treinos e trabalhos.'
+      : 'Quanto mais a cidade contribuir, mais rápido o monumento fica pronto (+15% Ouro/XP pro reino!)';
+  }
+  if (btnContribuirObra) {
+    btnContribuirObra.disabled = pronto;
+    btnContribuirObra.textContent = pronto
+      ? '✨ Monumento Pronto (+15% Ouro/XP)'
+      : '🪙 Contribuir 5 Ouro (+10 XP · +15 Pts Clã)';
+  }
+}
+
+function abrirCardObra(faccao = morador.estado.faccao) {
+  obraSelecionada = faccao === 'umbra' ? 'umbra' : 'solaris';
+  renderizarCardObra();
+  abrirOverlayMapa('obra');
+}
+
+function contribuirObraAtual() {
+  const fac = obraSelecionada === 'umbra' ? 'umbra' : 'solaris';
+  const meta = obrasEstado.meta || 100;
+  const progAntes = obrasEstado[fac] || 0;
+  if (progAntes >= meta) {
+    sfx.clique();
+    toastEco('✨ Esse monumento já está concluído!');
+    return;
+  }
+  if (!morador.gastarOuro(5)) {
+    sfx.bloqueado();
+    toastEco('Precisa de 5 Ouro para contribuir na obra!');
+    return;
+  }
+
+  const progDepois = Math.min(meta, progAntes + 5);
+  const concluidaAgora = progAntes < meta && progDepois >= meta;
+  obrasEstado = setObrasLocal({ ...obrasEstado, [fac]: progDepois });
+  const { subiu } = morador.ganharXP(10);
+  morador.ganharPontosCla(15);
+
+  mapa.atualizarObra(fac, progDepois, meta);
+  mapa.animarContribuicaoObra(fac);
+  tremer(0.22);
+  pipeline.flash(fac === 'umbra' ? 0x66ffe0 : 0xffd258, concluidaAgora ? 0.55 : 0.18);
+
+  if (net.status().estado === 'online') {
+    net.enviarContribuicaoObra({ faccao: fac, valor: 5, arroba: morador.estado.arroba });
+  }
+
+  toastEco(
+    concluidaAgora
+      ? `✨ Monumento pronto! +15% Ouro/XP liberado para ${fac.toUpperCase()}!`
+      : `🪙 +5 Ouro na obra! (+10 XP · +15 Pts Clã)`
+  );
+  if (subiu) {
+    sincronizarBonecoMapa();
+    setTimeout(() => mostrarPopupFlutuante(`⬆ NÍVEL ${morador.estado.nivel}!`, '#ffe9a8'), 180);
+  }
+  atualizarHudGeral();
+  renderizarCardObra();
+
+  window.dispatchEvent(new CustomEvent('reinos:obra', {
+    detail: {
+      tipo: concluidaAgora ? 'concluida' : 'contribuir',
+      faccao: fac,
+      progresso: progDepois,
+      meta,
+    },
+  }));
+}
+
+btnContribuirObra?.addEventListener('click', contribuirObraAtual);
+btnFecharObra?.addEventListener('click', () => abrirOverlayMapa(null));
+
 function abrirOverlayMapa(qual) {
   const tinhaAberto = cardLote?.classList.contains('aberto')
+    || cardObra?.classList.contains('aberto')
     || dialogoPrefeito?.classList.contains('aberto')
     || gavetaDemo?.classList.contains('aberto')
     || painelMissoes?.classList.contains('aberto');
@@ -727,11 +876,13 @@ function abrirOverlayMapa(qual) {
     setChatAberto(false);
   }
   if (qual !== 'lote') cardLote?.classList.remove('aberto');
+  if (qual !== 'obra') cardObra?.classList.remove('aberto');
   if (qual !== 'prefeito') fecharDialogoPrefeito();
   if (qual !== 'demo') gavetaDemo?.classList.remove('aberto');
   if (qual !== 'missoes') painelMissoes?.classList.remove('aberto');
 
   if (qual === 'lote') cardLote?.classList.add('aberto');
+  else if (qual === 'obra') cardObra?.classList.add('aberto');
   else if (qual === 'prefeito') dialogoPrefeito?.classList.add('aberto');
   else if (qual === 'demo') gavetaDemo?.classList.add('aberto');
   else if (qual === 'missoes') {
@@ -3152,6 +3303,10 @@ function tratarCliqueMapa(clientX, clientY) {
     setSeguirBoneco(false);
     vooAlvo = { x: hit.x, y: 1.2, z: hit.z, dist: 15.5, pitch: 0.44 };
     mostrarCardFazenda(hit);
+  } else if (hit.tipoClick === 'obra') {
+    setSeguirBoneco(false);
+    vooAlvo = { x: hit.x, y: 1.5, z: hit.z, dist: 14.5, pitch: 0.44 };
+    abrirCardObra(hit.faccao);
   } else if (hit.tipoClick === 'meu_boneco') {
     setSeguirBoneco(true);
   } else if (hit.tipoClick === 'dungeon') {
@@ -3444,6 +3599,7 @@ onResize();
 
 // Inicialização no Mapa de Manhã (Escola / Treino)
 mapa.setFaseRotina('manha', cena, true);
+sincronizarObrasMapa();
 focarLoteSincronizado(morador.estado.faccao, false);
 atualizarAvatar3D();
 sincronizarBotoesAvatar();
@@ -3680,10 +3836,8 @@ if (btnGuerraDemo?.parentElement) {
   linha.appendChild(b);
   btnGuerraDemo.parentElement.after(linha);
 }
-// Toca sozinha na 1ª visita de cada jogador (dá pra pular). ?cinematica força de novo.
-let cinematicaJaVista = false;
-try { cinematicaJaVista = localStorage.getItem('cinematicaVista') === '1'; } catch (_) {}
-if (new URLSearchParams(location.search).has('cinematica') || !cinematicaJaVista) setTimeout(iniciarCinematica, 600);
+// Entrada limpa: só inicia cinemática no load se ?cinematica estiver na URL (tecla C e botão Demo continuam ativos)
+if (new URLSearchParams(location.search).has('cinematica')) setTimeout(iniciarCinematica, 600);
 
 let ultimaFaseRotina = mapa.estado.faseRotina;
 let estavaEmGuerra = mapa.estado.emGuerra;

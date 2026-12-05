@@ -184,6 +184,41 @@
     .lote-sub { font-size: 11px; color: #c4bed6; margin: 3px 0 8px; }
     .lote-btns { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
 
+    /* Card Glass de Obra Coletiva / Monumento */
+    #card-obra {
+      display: none;
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      background: rgba(14, 11, 24, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 2px solid #e8c97e;
+      box-shadow: 0 5px 0 #07050c;
+      padding: 11px 14px; z-index: 19;
+      width: 320px; max-width: 92vw; text-align: center;
+    }
+    #card-obra.aberto { display: block; }
+    #card-obra.umbra { border-color: #66ffe0; }
+    .obra-tit { font-size: 13px; color: #ffe9a8; font-weight: bold; }
+    .obra-sub { font-size: 10.5px; color: #c4bed6; margin: 3px 0 7px; }
+    .obra-bar-wrap {
+      position: relative; width: 100%; height: 16px;
+      background: #140f22; border: 2px solid #564a70; margin-bottom: 7px; overflow: hidden;
+    }
+    .obra-bar-fill {
+      height: 100%; width: 20%;
+      background: linear-gradient(90deg, #b87018, #ffd258);
+      transition: width 0.25s ease-out;
+    }
+    #card-obra.umbra .obra-bar-fill {
+      background: linear-gradient(90deg, #1b8c7c, #66ffe0);
+    }
+    .obra-bar-txt {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: bold; color: #fff6e8; text-shadow: 0 1px 0 #000;
+    }
+    .obra-desc { font-size: 10px; color: #b8b0cc; line-height: 1.35; margin-bottom: 8px; }
+    .obra-btns { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+
     /* Barra inferior limpa do jogador */
     .hud-baixo {
       position: fixed; bottom: 10px; left: 10px; right: 10px;
@@ -355,6 +390,9 @@
     .rotulo-3d.prefeito:hover { background: #8c202c; }
     .rotulo-3d.dungeon { border-color: #b46cff; background: rgba(30, 14, 52, 0.95); color: #f4d8ff; pointer-events: auto; cursor: pointer; }
     .rotulo-3d.dungeon:hover { background: #4a2078; border-color: #ffe9a8; }
+    .rotulo-3d.obra_sol { border-color: #ffd258; background: rgba(68, 30, 16, 0.92); color: #ffe9a8; pointer-events: auto; cursor: pointer; }
+    .rotulo-3d.obra_umb { border-color: #55ffe0; background: rgba(18, 28, 66, 0.92); color: #d8fff8; pointer-events: auto; cursor: pointer; }
+    .rotulo-3d.obra_sol:hover, .rotulo-3d.obra_umb:hover { border-color: #ffffff; transform: translate(-50%, -100%) scale(1.05); }
     .rotulo-3d.solaris { border-color: #ff9c54; color: #ffe4c4; }
     .rotulo-3d.umbra { border-color: #55ffe0; color: #d8fff8; }
     .rotulo-3d.vaga { font-size: 10px; border-color: #c8a866; background: rgba(26, 20, 14, 0.88); color: #f6e2a8; padding: 1px 5px; }
@@ -363,6 +401,17 @@
     .rotulo-3d.jogador_umb { font-size: 12px; border-color: #55ffe0; background: rgba(34, 24, 88, 0.96); color: #ffffff; padding: 3px 9px; }
     .rotulo-3d.boneco_sol { font-size: 11px; border-color: #ffe999; background: rgba(154, 34, 34, 0.96); color: #fff8dc; padding: 2px 8px; }
     .rotulo-3d.boneco_umb { font-size: 11px; border-color: #7dfff0; background: rgba(38, 30, 108, 0.96); color: #e8fffb; padding: 2px 8px; }
+    .rotulo-3d.bolha_npc {
+      width: 20px; height: 20px; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; line-height: 1; letter-spacing: 0;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 245, 212, 0.28);
+      background: rgba(18, 14, 30, 0.45);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    }
 
     /* Caixa de Diálogo RPG com o Prefeito */
     #dialogo-prefeito {
@@ -537,6 +586,7 @@
     body.hud-limpo #pilula-rotina,
     body.hud-limpo #banner-tutorial,
     body.hud-limpo #card-lote,
+    body.hud-limpo #card-obra,
     body.hud-limpo #dialogo-prefeito,
     body.hud-limpo #gaveta-demo,
     body.hud-limpo #painel-missoes,
@@ -551,6 +601,7 @@
       .barra,
       #painel-lateral,
       #card-lote,
+      #card-obra,
       #dialogo-prefeito,
       #gaveta-demo,
       #painel-missoes,
@@ -626,6 +677,7 @@
       .chat-lista { max-height: 20vh; min-height: 64px; }
 
       #card-lote,
+      #card-obra,
       #dialogo-prefeito,
       #gaveta-demo,
       #painel-missoes {
@@ -715,6 +767,7 @@
 
       .rotulo-3d { font-size: 9px; padding: 1px 4px; border-width: 1px; }
       .rotulo-3d.vaga { font-size: 8px; }
+      .rotulo-3d.bolha_npc { width: 20px; height: 20px; padding: 0; font-size: 11px; }
     }
 
     @media (max-width: 640px) {
@@ -741,6 +794,7 @@
       #chat-wrap { bottom: calc(54px + env(safe-area-inset-bottom)); left: 5px; }
       #box-chat.aberto,
       #card-lote,
+      #card-obra,
       #dialogo-prefeito,
       #gaveta-demo,
       #painel-missoes { bottom: calc(54px + env(safe-area-inset-bottom)); left: 5px; right: 5px; }
@@ -916,6 +970,7 @@
     body.modo-reels #gaveta-demo,
     body.modo-reels #banner-tutorial,
     body.modo-reels #card-lote,
+    body.modo-reels #card-obra,
     body.modo-reels #dialogo-prefeito,
     body.modo-reels #painel-missoes,
     body.modo-reels #painel-lateral,
@@ -990,6 +1045,21 @@
     <div class="lote-tit" id="lote-tit">@yngxan · Lote #15</div>
     <div class="lote-sub" id="lote-sub">Cidade Solaris · Cabana Simples</div>
     <div class="lote-btns" id="lote-btns"></div>
+  </div>
+
+  <!-- Card Glass da Obra Coletiva / Monumento perto da Água -->
+  <div id="card-obra">
+    <div class="obra-tit" id="obra-tit">🏗 Farol Solar do Porto</div>
+    <div class="obra-sub" id="obra-sub">Monumento Coletivo · Solaris</div>
+    <div class="obra-bar-wrap">
+      <div class="obra-bar-fill" id="obra-bar-fill"></div>
+      <div class="obra-bar-txt" id="obra-bar-txt">20 / 100 Ouro</div>
+    </div>
+    <div class="obra-desc" id="obra-desc">Quanto mais a cidade contribuir, mais rápido o monumento fica pronto (+15% Ouro/XP pro reino!)</div>
+    <div class="obra-btns">
+      <button id="btn-contribuir-obra" class="ouro">🪙 Contribuir 5 Ouro (+10 XP · +15 Pts Clã)</button>
+      <button id="btn-fechar-obra">Fechar</button>
+    </div>
   </div>
 
   <!-- Modal Inicial de Entrada pelo @ -->

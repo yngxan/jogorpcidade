@@ -110,6 +110,7 @@ export function criarClienteRede() {
   const onlineMap = new Map();
   let placarAtual = null;
   let bossAtual = null;
+  let obrasAtual = null;
   let totalMoradores = 0;
   let onlineCount = 0;
 
@@ -216,10 +217,12 @@ export function criarClienteRede() {
         atualizarListaOnline(msg.online);
         if (msg.placar) placarAtual = msg.placar;
         if (msg.boss) bossAtual = msg.boss;
+        if (msg.obras) obrasAtual = msg.obras;
         if (typeof msg.totalMoradores === 'number') totalMoradores = msg.totalMoradores;
         if (typeof msg.onlineCount === 'number') onlineCount = msg.onlineCount;
         emitir('presenca', { online: Array.from(onlineMap.values()), placar: placarAtual });
         if (bossAtual) emitir('boss_estado', { boss: bossAtual });
+        if (obrasAtual) emitir('obras_estado', { obras: obrasAtual });
         if (msg.chats?.global) {
           emitir('historico_chat', { global: msg.chats.global, cla: [] });
         }
@@ -288,6 +291,17 @@ export function criarClienteRede() {
           faccao: msg.faccao,
           skill: msg.skill,
           dano: msg.dano,
+        });
+        return;
+      }
+
+      if (msg.tipo === 'obras_estado' && msg.obras) {
+        obrasAtual = msg.obras;
+        emitir('obras_estado', {
+          obras: msg.obras,
+          faccao: msg.faccao,
+          valor: msg.valor,
+          autor: msg.autor,
         });
         return;
       }
@@ -391,6 +405,17 @@ export function criarClienteRede() {
     });
   }
 
+  function enviarContribuicaoObra({ faccao, valor = 5, arroba } = {}) {
+    const v = Math.max(1, Math.min(50, Math.round(Number(valor) || 0)));
+    if (!v) return false;
+    return enviarPacote({
+      tipo: 'obra_contribuir',
+      faccao: faccao === 'umbra' ? 'umbra' : (jogadorAtual?.faccao || 'solaris'),
+      valor: v,
+      arroba: arroba || jogadorAtual?.arroba || '@morador',
+    });
+  }
+
   function onEvento(cb) {
     if (typeof cb !== 'function') return () => {};
     ouvintes.add(cb);
@@ -404,6 +429,7 @@ export function criarClienteRede() {
       onlineCount,
       placar: placarAtual,
       boss: bossAtual,
+      obras: obrasAtual,
       totalMoradores,
       url,
     };
@@ -414,6 +440,7 @@ export function criarClienteRede() {
     enviarEstado,
     enviarChat,
     enviarAtaqueBoss,
+    enviarContribuicaoObra,
     onEvento,
     status,
   };
