@@ -1,0 +1,387 @@
+// Motor PS1 Look 2 · Dark Fantasy / Wizardcore (Morrowind / PS1 retro)
+import * as THREE from './vendor/three.module.min.js';
+
+let semente = 42;
+function rnd() {
+  semente = (semente * 16807) % 2147483647;
+  return semente / 2147483647;
+}
+
+// Ruído suave 2D (value noise) para texturas marmorizadas / orgânicas de PS1
+function criarGrade(size) {
+  const g = new Float32Array(size * size);
+  for (let i = 0; i < g.length; i++) g[i] = rnd();
+  return (x, y) => {
+    const xi = ((Math.floor(x) % size) + size) % size;
+    const yi = ((Math.floor(y) % size) + size) % size;
+    const x1 = (xi + 1) % size;
+    const y1 = (yi + 1) % size;
+    const fx = x - Math.floor(x);
+    const fy = y - Math.floor(y);
+    const a = g[yi * size + xi], b = g[yi * size + x1];
+    const c = g[y1 * size + xi], d = g[y1 * size + x1];
+    const ab = a + (b - a) * fx;
+    const cd = c + (d - c) * fx;
+    return ab + (cd - ab) * fy;
+  };
+}
+
+function fbm(x, y, g1, g2) {
+  return g1(x, y) * 0.65 + g2(x * 2.1, y * 2.1) * 0.35;
+}
+
+function texCanvas(n, pinta) {
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  pinta(g, n);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function pxRGB(g, x, y, r, gr, b) {
+  g.fillStyle = `rgb(${Math.max(0, Math.min(255, Math.round(r)))},${Math.max(0, Math.min(255, Math.round(gr)))},${Math.max(0, Math.min(255, Math.round(b)))})`;
+  g.fillRect(x, y, 1, 1);
+}
+
+function px(g, x, y, v) {
+  const k = Math.max(0, Math.min(255, Math.round(255 * v)));
+  g.fillStyle = `rgb(${k},${k},${k})`;
+  g.fillRect(x, y, 1, 1);
+}
+
+const TEX_CACHE = {};
+
+export function getTextura(tipo) {
+  if (TEX_CACHE[tipo]) return TEX_CACHE[tipo];
+  let t;
+
+  if (tipo === 'pedra') {
+    // Pedra gótica rugosa com juntas irregulares e textura orgânica PS1
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(64, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        const linha = Math.floor(y / 12);
+        const offset = (linha % 2) * 14 + ((linha * 7) % 5);
+        for (let x = 0; x < n; x++) {
+          const jH = y % 12 === 0 || (y % 12 === 1 && rnd() > 0.65);
+          const jV = (x + offset) % 24 === 0;
+          const nVal = fbm(x / 6, y / 6, g1, g2);
+          if (jH || jV) {
+            px(g, x, y, 0.24 + nVal * 0.14);
+          } else {
+            const bloco = ((linha * 19 + Math.floor((x + offset) / 24) * 37) % 9) * 0.025;
+            px(g, x, y, 0.56 + bloco + nVal * 0.34 - rnd() * 0.06);
+          }
+        }
+      }
+    });
+  } else if (tipo === 'chao_pedra') {
+    // Lajes irregulares de pedra no chão (igual ref 1)
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(64, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        const row = Math.floor(y / 16);
+        const off = (row % 2) * 10;
+        for (let x = 0; x < n; x++) {
+          const nVal = fbm(x / 5, y / 5, g1, g2);
+          const junta = y % 16 < 2 || (x + off) % 20 < 2;
+          px(g, x, y, junta ? 0.28 + nVal * 0.1 : 0.60 + nVal * 0.35 - rnd() * 0.05);
+        }
+      }
+    });
+  } else if (tipo === 'cristal_armadura') {
+    // Textura marmorizada brilhante estilo armadura roxa da ref 1
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(64, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const n1 = fbm(x / 5.5, y / 5.5, g1, g2);
+          const veia = Math.abs(Math.sin((x * 0.18 + y * 0.14) + n1 * 5.2));
+          const brilho = veia > 0.82 ? 1.0 : 0.48 + n1 * 0.45;
+          px(g, x, y, brilho - rnd() * 0.05);
+        }
+      }
+    });
+  } else if (tipo === 'manto_arcano') {
+    // Tecido profundo com dobras/manchas escuras (igual manto azul da ref 2)
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(64, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const n1 = fbm(x / 7, y / 9, g1, g2);
+          const dobra = 0.72 + Math.sin(x * 0.35 + n1 * 3.0) * 0.18;
+          px(g, x, y, dobra * (0.7 + n1 * 0.35) - rnd() * 0.04);
+        }
+      }
+    });
+  } else if (tipo === 'madeira') {
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(32, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        const linha = Math.floor(y / 8);
+        for (let x = 0; x < n; x++) {
+          const junta = y % 8 === 0;
+          const n1 = fbm(x / 3, y / 8, g1, g2);
+          px(g, x, y, junta ? 0.32 : 0.62 + n1 * 0.32 - rnd() * 0.05);
+        }
+      }
+    });
+  } else if (tipo === 'tecido') {
+    // Linho medieval gasto (Nível 1)
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(32, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const trama = ((x + y) % 2 === 0 ? 0.94 : 0.80);
+          const mancha = 0.78 + fbm(x / 6, y / 6, g1, g2) * 0.25;
+          px(g, x, y, trama * mancha - rnd() * 0.05);
+        }
+      }
+    });
+  } else if (tipo === 'metal') {
+    // Ferro/aço martelado dark fantasy
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(32, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const n1 = fbm(x / 4.5, y / 4.5, g1, g2);
+          const risco = (x + y * 2) % 9 === 0 ? 0.14 : 0;
+          px(g, x, y, 0.54 + n1 * 0.42 + risco - rnd() * 0.07);
+        }
+      }
+    });
+  } else if (tipo === 'couro') {
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(32, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const n1 = fbm(x / 5, y / 5, g1, g2);
+          px(g, x, y, 0.56 + n1 * 0.38 - rnd() * 0.07);
+        }
+      }
+    });
+  } else if (tipo === 'tapete') {
+    t = texCanvas(32, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const borda = x < 2 || x >= n - 2 || y < 2 || y >= n - 2;
+          const runa = Math.abs((x % 16) - 8) + Math.abs((y % 16) - 8) === 5;
+          px(g, x, y, (borda ? 0.48 : runa ? 1.0 : 0.72) - rnd() * 0.06);
+        }
+      }
+    });
+  } else if (tipo === 'portal_cosmico') {
+    // Céu cósmico turquesa + vórtice roxo-violeta (igual ref 2!)
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(96, (g, n) => {
+      const cx = n * 0.54, cy = n * 0.50;
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const dx = (x - cx) / (n * 0.42);
+          const dy = (y - cy) / (n * 0.42);
+          const dist = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const swirl = fbm(x / 10 + Math.cos(ang + dist * 4) * 0.8, y / 10 + Math.sin(ang + dist * 4) * 0.8, g1, g2);
+          let r, gr, b;
+          if (dist < 0.24) {
+            // Centro negro do vórtice
+            const k = dist / 0.24;
+            r = 18 * k; gr = 4 * k; b = 36 * k;
+          } else if (dist < 0.85) {
+            // Anéis roxo/magenta vibrantes
+            const anel = Math.sin(dist * 16 - swirl * 4) * 0.5 + 0.5;
+            const fade = 1 - (dist - 0.24) / 0.61;
+            r = (95 + anel * 125) * fade + 12;
+            gr = (15 + anel * 45) * fade + 24 * (1 - fade);
+            b = (165 + anel * 90) * fade + 36;
+          } else {
+            // Nebulosa turquesa / esmeralda escura no fundo
+            const neb = Math.max(0, swirl - 0.25) * 1.4;
+            r = 8 + neb * 28;
+            gr = 22 + neb * 115;
+            b = 34 + neb * 125;
+          }
+          // Estrelinhas pontuais
+          if (rnd() > 0.992 && dist > 0.26) { r = 230; gr = 200; b = 255; }
+          pxRGB(g, x, y, r, gr, b);
+        }
+      }
+    });
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  } else if (tipo === 'pele') {
+    const g1 = criarGrade(8), g2 = criarGrade(16);
+    t = texCanvas(16, (g, n) => {
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          px(g, x, y, 0.84 + fbm(x / 5, y / 5, g1, g2) * 0.16);
+        }
+      }
+    });
+  } else {
+    t = texCanvas(16, (g, n) => {
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) px(g, x, y, 0.82 + rnd() * 0.18);
+    });
+  }
+
+  TEX_CACHE[tipo] = t;
+  return t;
+}
+
+export function uvCaixa(geo, metro = 0.45) {
+  geo = geo.index ? geo.toNonIndexed() : geo;
+  geo.computeVertexNormals();
+  const p = geo.attributes.position;
+  const uv = new Float32Array(p.count * 2);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nrm = new THREE.Vector3();
+  const ab = new THREE.Vector3(), cb = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(p, i + 1);
+    c.fromBufferAttribute(p, i + 2);
+    cb.subVectors(c, b);
+    ab.subVectors(a, b);
+    nrm.crossVectors(cb, ab).normalize();
+    const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
+    for (let k = 0; k < 3; k++) {
+      const v = k === 0 ? a : k === 1 ? b : c;
+      let u, w;
+      if (ax >= ay && ax >= az) { u = v.z; w = v.y; }
+      else if (ay >= az) { u = v.x; w = v.z; }
+      else { u = v.x; w = v.y; }
+      uv[(i + k) * 2] = u / metro;
+      uv[(i + k) * 2 + 1] = w / metro;
+    }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+
+export const snapUniform = { value: new THREE.Vector2(180, 140) };
+
+export function matPS1(corHex, tipoTex = 'ruido', opts = {}) {
+  const m = new THREE.MeshLambertMaterial({
+    color: corHex,
+    map: opts.semTextura ? null : getTextura(tipoTex),
+    flatShading: true,
+    side: opts.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+  });
+  if (opts.emissive) {
+    m.emissive = new THREE.Color(opts.emissive);
+    m.emissiveIntensity = opts.emissiveIntensity ?? 1.2;
+  }
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uSnap = snapUniform;
+    sh.vertexShader = 'uniform vec2 uSnap;\n' + sh.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+       if (uSnap.x > 0.0) {
+         vec4 q = gl_Position;
+         q.xy /= q.w;
+         q.xy = floor(q.xy * uSnap + 0.5) / uSnap;
+         q.xy *= q.w;
+         gl_Position = q;
+       }`
+    );
+  };
+  return m;
+}
+
+export function meshPS1(geo, mat, metro = 0.45, opts = {}) {
+  const g = uvCaixa(geo, metro);
+  const m = new THREE.Mesh(g, mat);
+  m.castShadow = opts.castShadow !== false;
+  m.receiveShadow = opts.receiveShadow !== false;
+  return m;
+}
+
+// Pipeline PS1 HD (texturas pixeladas nítidas + iluminação rica + quantização suave)
+export function criarPipelinePS1(renderer) {
+  const posCena = new THREE.Scene();
+  const posCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const posMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tDiffuse: { value: null },
+      uRes: { value: new THREE.Vector2(960, 540) },
+      uNiveis: { value: 64.0 },
+      uDither: { value: 0.10 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform vec2 uRes;
+      uniform float uNiveis;
+      uniform float uDither;
+      varying vec2 vUv;
+
+      float bayer(vec2 p) {
+        int x = int(mod(p.x, 4.0));
+        int y = int(mod(p.y, 4.0));
+        int i = x + y * 4;
+        int m[16] = int[16](0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5);
+        return float(m[i]) / 16.0 - 0.5;
+      }
+
+      void main() {
+        vec2 px = floor(vUv * uRes);
+        vec3 c = texture2D(tDiffuse, (px + 0.5) / uRes).rgb;
+        // Tone mapping cinematográfico (ACES-like) para brilho tipo raytracing
+        c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+        c = pow(max(c, 0.0), vec3(1.0 / 2.2));
+        c += bayer(px) * uDither / uNiveis;
+        c = floor(c * (uNiveis - 1.0) + 0.5) / (uNiveis - 1.0);
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+      }
+    `,
+  });
+  posCena.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), posMat));
+
+  let rt = null;
+  let baixaW = 960;
+  let baixaH = 540;
+
+  function resize(viewW, viewH) {
+    renderer.setSize(viewW, viewH, false);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const aspect = viewW / Math.max(1, viewH);
+    // Nitidez PS1 HD (~540p): mantém o pixelado estiloso nas texturas mas lê texto e detalhes de longe!
+    if (aspect < 1) {
+      baixaW = 460;
+      baixaH = Math.max(460, Math.round(baixaW / aspect));
+    } else {
+      baixaH = 540;
+      baixaW = Math.max(640, Math.round(baixaH * aspect));
+    }
+    if (rt) rt.dispose();
+    rt = new THREE.WebGLRenderTarget(baixaW, baixaH, {
+      type: THREE.HalfFloatType,
+      magFilter: THREE.NearestFilter,
+      minFilter: THREE.NearestFilter,
+    });
+    posMat.uniforms.tDiffuse.value = rt.texture;
+    posMat.uniforms.uRes.value.set(baixaW, baixaH);
+    // Vertex snap bem sutil (dá o charme PS1 sem deformar rostos/plaquinhas)
+    snapUniform.value.set(baixaW * 1.4, baixaH * 1.4);
+  }
+
+  function render(cena, camera) {
+    if (!rt) return;
+    renderer.setRenderTarget(rt);
+    renderer.render(cena, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(posCena, posCam);
+  }
+
+  return { resize, render };
+}

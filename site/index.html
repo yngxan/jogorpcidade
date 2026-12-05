@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Reinos da Muralha · Solaris vs Umbra</title>
+  <meta name="description" content="Cada seguidor vira morador 3D em Solaris ou Umbra. Busque seu @, gere sua Carteira de Morador pros Stories, equipe seu boneco e lute na Guerra de Domingo pela Prefeitura." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Crimson+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#censo">Ir para o conteúdo principal</a>
+
+  <!-- NAVBAR FIXA -->
+  <header class="site-header" id="topo">
+    <div class="container nav-inner">
+      <a class="brand" href="#topo" aria-label="Reinos da Muralha — Início">
+        <span class="brand-crest" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="28" height="28" fill="none">
+            <path d="M14 2L25 7V15C25 21 20 24.8 14 26.5C8 24.8 3 21 3 15V7L14 2Z" stroke="#D8B05C" stroke-width="1.8" fill="#171320"/>
+            <path d="M14 3.5V25" stroke="#7B6134" stroke-width="1.4"/>
+            <path d="M4.5 8.2L13.2 4.3V24.2C8.2 22.6 4.5 19.4 4.5 14.8V8.2Z" fill="#5A181F"/>
+            <path d="M23.5 8.2L14.8 4.3V24.2C19.8 22.6 23.5 19.4 23.5 14.8V8.2Z" fill="#1E2654"/>
+            <rect x="12.5" y="10" width="3" height="8" fill="#D8B05C"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Reinos da Muralha</span>
+          <span class="brand-sub">Censo Oficial · Solaris &times; Umbra</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navegação principal">
+        <a href="#censo">Censo/@</a>
+        <a href="#como-funciona">Como Funciona</a>
+        <a href="#loja">Loja</a>
+        <a href="#parcerias">Parcerias</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="btn btn-cart" id="btn-abrir-carrinho" aria-label="Abrir cesto da loja">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+            <path d="M3 4H5.4L7.1 13.2H15.8L17.4 6.5H6.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>
+            <circle cx="8.2" cy="16.4" r="1.3" fill="currentColor"/>
+            <circle cx="14.7" cy="16.4" r="1.3" fill="currentColor"/>
+          </svg>
+          <span class="cart-label">Cesto</span>
+          <span class="cart-count" id="nav-cart-count">0</span>
+        </button>
+
+        <a class="btn btn-gold" href="../index.html">Entrar no Mundo 3D</a>
+
+        <button type="button" class="nav-toggle" id="btn-menu-mobile" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Abrir menu">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <div class="container mobile-drawer-inner">
+        <a href="#censo">Censo &amp; Carteira (@)</a>
+        <a href="#como-funciona">Como Funciona</a>
+        <a href="#loja">Loja da Muralha</a>
+        <a href="#parcerias">Anuncie na Muralha</a>
+        <a href="#faq">Perguntas Frequentes</a>
+        <a class="btn btn-gold btn-full" href="../index.html">Entrar no Mundo 3D</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO: FRONTEIRA DA MURALHA -->
+    <section class="hero" id="censo" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="hero-kicker">Censo Aberto &middot; Zero cadastro, só seu @ do Instagram</p>
+          <h1 id="hero-title">Seu @ ganha casa<br />e clã na Muralha.</h1>
+          <p class="hero-lead">
+            Seguiu no Instagram, entrou no mundo 3D. O Censo sorteia seu lote entre <strong>Cidade Solaris</strong> e <strong>Cidade Umbra</strong> — seu boneco treina, trabalha e marcha todo domingo na Guerra pela Prefeitura Central.
+          </p>
+
+          <!-- BUSCA POR @ -->
+          <form class="search-ledger frame-brass" id="form-busca-hero" autocomplete="off">
+            <label class="search-label" for="input-arroba-hero">Achar minha casa / Carteira de Morador</label>
+            <div class="search-row">
+              <div class="input-prefix-wrap">
+                <span class="input-at" aria-hidden="true">@</span>
+                <input
+                  id="input-arroba-hero"
+                  name="arroba"
+                  type="text"
+                  inputmode="text"
+                  placeholder="seu_arroba_do_insta"
+                  maxlength="32"
+                  aria-describedby="search-hint"
+                />
+              </div>
+              <button type="submit" class="btn btn-gold">Consultar Censo</button>
+            </div>
+            <div class="search-footer" id="search-hint">
+              <span>Testar agora:</span>
+              <button type="button" class="quick-handle" data-handle="yngxan">@yngxan</button>
+              <button type="button" class="quick-handle" data-handle="bia.solaris">@bia.solaris</button>
+              <button type="button" class="quick-handle" data-handle="kauan_umbra">@kauan_umbra</button>
+              <button type="button" class="quick-handle" data-handle="mago_do_lote">@mago_do_lote</button>
+            </div>
+          </form>
+
+          <div class="hero-cta-row">
+            <a class="btn btn-outline-gold" href="../index.html">Explorar o Mundo 3D</a>
+            <a class="btn btn-ghost" href="#loja">Abrir Loja da Muralha</a>
+          </div>
+        </div>
+
+        <!-- PLACA DE GUERRA AO VIVO + DIORAMA PS1 -->
+        <aside class="war-ledger frame-brass-double" aria-label="Placar ao vivo Solaris contra Umbra">
+          <div class="war-diorama-wrap">
+            <canvas id="canvas-diorama" width="280" height="118" aria-label="Ilustração pixel-art da Muralha dividindo Solaris e Umbra com a Prefeitura ao centro"></canvas>
+            <div class="diorama-caption">
+              <span>OESTE · SOLARIS</span>
+              <span>PREFEITURA CENTRAL</span>
+              <span>LESTE · UMBRA</span>
+            </div>
+          </div>
+
+          <div class="war-scoreboard">
+            <div class="scoreboard-header">
+              <span class="mono-tag">PLACAR DA SEMANA · AO VIVO</span>
+              <span class="holder-badge" id="prefeitura-holder">Prefeitura: Solaris</span>
+            </div>
+
+            <div class="factions-versus">
+              <div class="faction-col faction-solaris">
+                <div class="faction-name">Solaris</div>
+                <div class="faction-score mono-num" id="score-solaris">51.8%</div>
+                <div class="faction-meta mono-num" id="pop-solaris">62.418 moradores</div>
+              </div>
+              <div class="versus-mark" aria-hidden="true">VS</div>
+              <div class="faction-col faction-umbra">
+                <div class="faction-name">Umbra</div>
+                <div class="faction-score mono-num" id="score-umbra">48.2%</div>
+                <div class="faction-meta mono-num" id="pop-umbra">58.094 moradores</div>
+              </div>
+            </div>
+
+            <div class="tug-bar" role="img" aria-label="Domínio territorial: 51,8% Solaris contra 48,2% Umbra">
+              <div class="tug-fill-solaris" id="tug-solaris" style="width: 51.8%"></div>
+              <div class="tug-wall-marker" title="Muralha Central"></div>
+              <div class="tug-fill-umbra" id="tug-umbra" style="width: 48.2%"></div>
+            </div>
+
+            <div class="war-stats-strip">
+              <div>
+                <span class="stat-k">Guerras Vencidas</span>
+                <span class="stat-v mono-num">SOL 4 &times; 3 UMB</span>
+              </div>
+              <div>
+                <span class="stat-k">Lote do Censo</span>
+                <span class="stat-v mono-num">#018 · 120.512 @</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- CONTAGEM REGRESSIVA PRA GUERRA DE DOMINGO -->
+          <div class="countdown-box">
+            <div class="countdown-head">
+              <span class="countdown-title">Queda da Muralha · Guerra de Domingo</span>
+              <span class="countdown-date mono-num" id="war-next-date">Domingo · 20h00 BRT</span>
+            </div>
+            <div class="countdown-grid" aria-live="off">
+              <div class="cd-unit">
+                <span class="cd-num mono-num" id="cd-days">00</span>
+                <span class="cd-lbl">Dias</span>
+              </div>
+              <div class="cd-sep" aria-hidden="true">:</div>
+              <div class="cd-unit">
+                <span class="cd-num mono-num" id="cd-hours">00</span>
+                <span class="cd-lbl">Horas</span>
+              </div>
+              <div class="cd-sep" aria-hidden="true">:</div>
+              <div class="cd-unit">
+                <span class="cd-num mono-num" id="cd-mins">00</span>
+                <span class="cd-lbl">Min</span>
+              </div>
+              <div class="cd-sep" aria-hidden="true">:</div>
+              <div class="cd-unit">
+                <span class="cd-num mono-num" id="cd-secs">00</span>
+                <span class="cd-lbl">Seg</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- GERADOR DE CARTEIRA DE MORADOR -->
+    <section class="section section-carteira" id="carteira" aria-labelledby="carteira-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 id="carteira-title">Carteira Oficial de Morador</h2>
+            <p class="section-sub">O mesmo algoritmo do Mundo 3D: digite qualquer @ para revelar seu número do Censo, clã, bairro, lote e baixar a Carteira pronta pros Stories.</p>
+          </div>
+          <div class="carteira-controls-inline">
+            <form class="mini-search" id="form-busca-carteira" autocomplete="off">
+              <label class="sr-only" for="input-arroba-carteira">Digite um @ do Instagram</label>
+              <span class="input-at-sm" aria-hidden="true">@</span>
+              <input id="input-arroba-carteira" type="text" placeholder="buscar outro @" maxlength="32" />
+              <button type="submit" class="btn btn-gold btn-sm">Gerar</button>
+            </form>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-sortear-arroba">Sortear @</button>
+          </div>
+        </div>
+
+        <div class="carteira-stage">
+          <!-- PREVIEW INTERATIVO DA CARTEIRA (CARTÃO FÍSICO) -->
+          <div class="resident-card frame-brass-double" id="resident-card" data-faction="solaris">
+            <div class="rc-banner" id="rc-banner">
+              <span class="rc-banner-title">CARTEIRA DE MORADOR</span>
+              <span class="rc-banner-sub" id="rc-clan-full">CLÃ CIDADE SOLARIS &middot; OESTE DA MURALHA</span>
+            </div>
+
+            <div class="rc-body">
+              <div class="rc-portrait-col">
+                <div class="rc-portrait-frame">
+                  <canvas id="canvas-avatar-preview" width="160" height="192" aria-label="Retrato pixel-art do morador"></canvas>
+                </div>
+                <div class="rc-clan-crest mono-num" id="rc-lote-tag">LOTE O-14</div>
+              </div>
+
+              <div class="rc-data-col">
+                <div class="rc-identity">
+                  <div class="rc-handle mono-num" id="rc-handle">@yngxan</div>
+                  <div class="rc-number mono-num" id="rc-number">Nº 048.192</div>
+                </div>
+
+                <dl class="rc-ledger">
+                  <div>
+                    <dt>Clã Sorteado</dt>
+                    <dd id="rc-faction-name">Cidade Solaris</dd>
+                  </div>
+                  <div>
+                    <dt>Bairro &amp; Lote</dt>
+                    <dd id="rc-district">Bairro da Forja &middot; Lote O-14</dd>
+                  </div>
+                  <div>
+                    <dt>Classe Inicial</dt>
+                    <dd id="rc-class">Mago de Campo &middot; Nv. 1</dd>
+                  </div>
+                  <div>
+                    <dt>Ofício Diário</dt>
+                    <dd id="rc-job">Ferreiro / Alquimista</dd>
+                  </div>
+                  <div>
+                    <dt>Status na Guerra</dt>
+                    <dd id="rc-war-status">Escalado para a Fronteira Sul</dd>
+                  </div>
+                </dl>
+
+                <div class="rc-stamp-row">
+                  <span class="rc-story-note">Pronta para print ou download em PNG 9:16</span>
+                  <span class="rc-stamp" id="rc-stamp">PREFEITURA OFICIAL<br />DA MURALHA</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- AÇÕES DA CARTEIRA + RESUMO DO TERRENO -->
+          <div class="carteira-side">
+            <div class="dossier-panel frame-stone">
+              <h3>Seu registro no Censo</h3>
+              <p id="dossier-summary">
+                <strong>@yngxan</strong> nasceu em <strong>Cidade Solaris</strong> sob o registro <strong>Nº 048.192</strong>. Sua casa está marcada no mapa aberto do lado Oeste, pronta para evoluir enquanto o clã disputa a Prefeitura.
+              </p>
+
+              <div class="dossier-actions">
+                <button type="button" class="btn btn-gold btn-full" id="btn-baixar-carteira">
+                  Baixar Carteira PNG (Stories)
+                </button>
+                <a class="btn btn-outline-gold btn-full" id="btn-ir-mundo-3d" href="../index.html">
+                  Ver minha casa no Mundo 3D
+                </a>
+                <button type="button" class="btn btn-ghost btn-full" id="btn-equipar-loja">
+                  Equipar este @ na Loja
+                </button>
+              </div>
+
+              <div class="dossier-footnote">
+                <span class="mono-tag">DICA DE RIVALIDADE</span>
+                <p>Caiu no clã oposto ao dos seus amigos? Você pode migrar seu @ quando quiser usando o <strong>Selo do Traidor</strong> na Loja.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMO FUNCIONA: 3 PASSOS -->
+    <section class="section section-how" id="como-funciona" aria-labelledby="how-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 id="how-title">Como Funciona a Muralha</h2>
+            <p class="section-sub">Sem login, sem senha e sem precisar jogar horas por dia. Você segue uma vez e acompanha a vida do seu boneco nos Reels e no site.</p>
+          </div>
+        </div>
+
+        <ol class="steps-codex">
+          <li class="step-plate frame-stone">
+            <div class="step-num mono-num">PASSO I</div>
+            <h3>Segue no Instagram</h3>
+            <p>Seguiu <strong>@reinosdamuralha</strong>? Seu arroba entra automaticamente no próximo lote do Censo. Zero cadastro, zero formulário e zero aplicativo para instalar.</p>
+            <div class="step-detail mono-num">Entrada: @ do Instagram &middot; Censo em lotes diários</div>
+          </li>
+
+          <li class="step-plate frame-stone">
+            <div class="step-num mono-num">PASSO II</div>
+            <h3>Ganha Terreno e Boneco 3D</h3>
+            <p>O Censo sorteia seu lado — <strong>Solaris</strong> (Oeste) ou <strong>Umbra</strong> (Leste) — ergue sua casa no bairro da cidade aberta e entrega sua Carteira oficial pronta pros Stories.</p>
+            <div class="step-detail mono-num">50/50 justo &middot; Mesmo nº no site e no Mundo 3D</div>
+          </li>
+
+          <li class="step-plate frame-stone">
+            <div class="step-num mono-num">PASSO III</div>
+            <h3>Treina, Trabalha e Luta na Guerra</h3>
+            <p>Seu morador age no automático todo dia: estuda na Escola Arcana, trabalha juntando ouro e no domingo marcha quando a Muralha Central desaba na batalha pela Prefeitura.</p>
+            <div class="step-detail mono-num">Todo Domingo 20h &middot; MVPs viram destaque no Reel</div>
+          </li>
+        </ol>
+
+        <!-- CICLO DIÁRIO DA CIDADE -->
+        <div class="cycle-strip frame-brass">
+          <div class="cycle-item">
+            <span class="cycle-time mono-num">MANHÃ · ESCOLA</span>
+            <p>Seu boneco treina feitiços e golpes na Escola da cidade, subindo de nível automaticamente.</p>
+          </div>
+          <div class="cycle-item">
+            <span class="cycle-time mono-num">TARDE · OFICINA</span>
+            <p>Fazendeiros, mineiros, lenhadores e ferreiros enchem o cofre pessoal e fortalecem as torres do clã.</p>
+          </div>
+          <div class="cycle-item">
+            <span class="cycle-time mono-num">DOMINGO · GUERRA</span>
+            <p>Os portões caem, Solaris e Umbra colidem no centro e o clã vencedor hasteia sua bandeira na Prefeitura.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOJA DA MURALHA -->
+    <section class="section section-shop" id="loja" aria-labelledby="shop-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 id="shop-title">Loja da Muralha</h2>
+            <p class="section-sub">Cosméticos, pets de combate, troca de clã e estátua eterna na praça. Tudo vinculado direto ao seu @ via Pix instantâneo — sem criar conta.</p>
+          </div>
+          <div class="shop-preview-pill mono-num">PRÉVIA INTERATIVA &middot; PIX SIMULADO (SEM COBRANÇA REAL)</div>
+        </div>
+
+        <!-- DESTAQUES NOBRES: VIP MENSAL + ESTÁTUA LIMITADA -->
+        <div class="shop-featured-grid">
+          <article class="featured-offer featured-vip frame-brass-double">
+            <div class="featured-art">
+              <canvas class="item-sprite" data-sprite="vip" width="80" height="80" aria-hidden="true"></canvas>
+            </div>
+            <div class="featured-body">
+              <div class="offer-meta">
+                <span class="mono-tag tag-gold">ASSINATURA MENSAL</span>
+                <span class="offer-price mono-num">R$ 9,90<small>/mês</small></span>
+              </div>
+              <h3>VIP Mensal da Muralha</h3>
+              <p>Borda dourada na Carteira, coroa no Mapa 3D, <strong>2x Ouro e XP</strong> automático, vaga garantida na linha de frente da Guerra de Domingo e 1 skin exclusiva por temporada.</p>
+              <button type="button" class="btn btn-gold" data-add-item="vip-mensal">Adicionar VIP ao Cesto</button>
+            </div>
+          </article>
+
+          <article class="featured-offer featured-statue frame-brass-double">
+            <div class="featured-art">
+              <canvas class="item-sprite" data-sprite="estatua" width="80" height="80" aria-hidden="true"></canvas>
+            </div>
+            <div class="featured-body">
+              <div class="offer-meta">
+                <span class="mono-tag tag-ember">EDIÇÃO LIMITADA &middot; 11 DE 30 RESTANTES</span>
+                <span class="offer-price mono-num">R$ 19,90</span>
+              </div>
+              <h3>Estátua de Ouro na Praça</h3>
+              <p>Um monumento dourado permanente do seu boneco com seu <strong>@ gravado em placa</strong> no centro da praça da cidade. Apenas 30 vagas por temporada, com aparição garantida nos Reels.</p>
+              <button type="button" class="btn btn-gold" data-add-item="estatua-praca">Reservar Estátua</button>
+            </div>
+          </article>
+        </div>
+
+        <!-- CONTROLES DA LOJA: @ DESTINATÁRIO + FILTROS -->
+        <div class="shop-toolbar frame-stone">
+          <div class="shop-recipient">
+            <label for="input-shop-arroba">Equipar / Presentear qual @?</label>
+            <div class="recipient-input-row">
+              <span class="input-at-sm" aria-hidden="true">@</span>
+              <input id="input-shop-arroba" type="text" value="yngxan" maxlength="32" aria-describedby="recipient-clan-info" />
+              <span class="recipient-badge mono-num" id="recipient-clan-info">Solaris · Nº 048.192</span>
+            </div>
+          </div>
+
+          <div class="shop-filters" role="tablist" aria-label="Filtrar itens da loja">
+            <button type="button" class="filter-tab is-active" role="tab" aria-selected="true" data-cat="todos">Todos</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="skins">Skins</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="capas">Capas</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="auras">Auras</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="pets">Pets</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="especiais">Clã &amp; Status</button>
+          </div>
+        </div>
+
+        <!-- GRADE DE ITENS RENDERIZADA VIA JS -->
+        <div class="shop-grid" id="shop-grid" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- ANUNCIE NA MURALHA (B2B / PARCERIAS) -->
+    <section class="section section-b2b" id="parcerias" aria-labelledby="b2b-title">
+      <div class="container">
+        <div class="b2b-layout">
+          <div class="b2b-intro">
+            <h2 id="b2b-title">Anuncie na Muralha</h2>
+            <p class="section-sub">
+              Sua marca dentro de um universo vivo que cresce todo dia nos Reels, Stories e no Mapa 3D. Integração nativa — sem cara de banner invasivo.
+            </p>
+
+            <div class="b2b-formats">
+              <article class="b2b-card frame-stone">
+                <span class="mono-tag tag-solaris">EVENTO DE DOMINGO</span>
+                <h3>Boss Patrocinado na Guerra</h3>
+                <p>Sua marca vira um chefe colossal ou artefato disputado por Solaris e Umbra na Guerra de fim de semana, com narração e placar nos Reels.</p>
+              </article>
+
+              <article class="b2b-card frame-stone">
+                <span class="mono-tag tag-umbra">PRESENÇA NO MAPA 3D</span>
+                <h3>Torre ou Loja da Marca</h3>
+                <p>Construção exclusiva na estrada entre as duas cidades ou na Praça da Prefeitura, visitável por todos os moradores no navegador com missão própria.</p>
+              </article>
+
+              <article class="b2b-card frame-stone">
+                <span class="mono-tag tag-gold">ALCANCE ORGÂNICO</span>
+                <h3>Reel Oficial &amp; Enquete</h3>
+                <p>Roteiro nativo integrado à crônica diária da Muralha com chamada direta para o público e menção nos Stories da Prefeitura.</p>
+              </article>
+            </div>
+          </div>
+
+          <aside class="b2b-panel frame-brass-double">
+            <h3>Solicitar Mídia Kit &amp; Valores</h3>
+            <p>Escolha o formato desejado e gere o resumo pronto para enviar à equipe comercial da Muralha.</p>
+
+            <form id="form-b2b" class="b2b-form">
+              <div class="field">
+                <label for="b2b-marca">Nome da Marca ou Empresa</label>
+                <input id="b2b-marca" type="text" placeholder="Ex: Livraria Arcana / Loja X" required />
+              </div>
+
+              <div class="field">
+                <label for="b2b-formato">Formato de Interesse</label>
+                <select id="b2b-formato">
+                  <option value="Boss Patrocinado na Guerra">Boss Patrocinado na Guerra</option>
+                  <option value="Torre ou Loja no Mapa 3D">Torre ou Loja no Mapa 3D</option>
+                  <option value="Reel Oficial + Enquete nos Stories">Reel Oficial + Enquete nos Stories</option>
+                  <option value="Pacote Completo de Temporada">Pacote Completo de Temporada</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="b2b-objetivo">Objetivo da Campanha (opcional)</label>
+                <textarea id="b2b-objetivo" rows="3" placeholder="Ex: Lançamento de produto, tráfego pro site ou cupom pra seguidores"></textarea>
+              </div>
+
+              <div class="b2b-actions">
+                <button type="submit" class="btn btn-gold btn-full">Copiar Proposta de Contato</button>
+                <a class="btn btn-outline-gold btn-full" id="b2b-mailto" href="mailto:parcerias@reinosdamuralha.com.br?subject=Parceria%20Reinos%20da%20Muralha">Abrir no E-mail</a>
+              </div>
+              <p class="b2b-feedback mono-num" id="b2b-feedback" role="status" aria-live="polite"></p>
+            </form>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section section-faq" id="faq" aria-labelledby="faq-title">
+      <div class="container faq-layout">
+        <div class="faq-lead">
+          <h2 id="faq-title">Perguntas Frequentes</h2>
+          <p class="section-sub">Tudo que você precisa saber antes da próxima Queda da Muralha.</p>
+          <a class="btn btn-outline-gold" href="../index.html">Entrar no Mundo 3D</a>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item frame-stone" open>
+            <summary>Preciso criar conta ou cadastrar senha para participar?</summary>
+            <p>Não. Basta seguir o perfil oficial no Instagram. Seu <strong>@</strong> é sua única identificação tanto no site quanto no Mundo 3D — zero login, zero senha.</p>
+          </details>
+
+          <details class="faq-item frame-stone">
+            <summary>Quanto tempo demora para minha casa aparecer depois que eu sigo?</summary>
+            <p>O Censo oficial é atualizado em lotes diários. Enquanto o próximo lote entra no mapa, você já pode digitar seu @ aqui no site para descobrir seu número, seu clã e baixar sua Carteira de Morador.</p>
+          </details>
+
+          <details class="faq-item frame-stone">
+            <summary>Posso escolher entre Cidade Solaris e Cidade Umbra?</summary>
+            <p>No sorteio inicial do Censo, a divisão é 50/50 para manter a guerra equilibrada. Se seus amigos caíram no outro lado da Muralha, você pode migrar de cidade usando o <strong>Selo do Traidor (R$ 4,90)</strong> na Loja.</p>
+          </details>
+
+          <details class="faq-item frame-stone">
+            <summary>Como funciona a Guerra de Domingo pela Prefeitura?</summary>
+            <p>Todo domingo às 20h (horário de Brasília), a Muralha divisória desaba na simulação oficial. Os moradores de Solaris e Umbra marcham automaticamente com o nível, trabalho e equipamentos acumulados na semana. O clã vencedor toma a Prefeitura Central e os maiores destaques aparecem no Reel oficial.</p>
+          </details>
+
+          <details class="faq-item frame-stone">
+            <summary>O pagamento da Loja aqui já cobra de verdade?</summary>
+            <p>Ainda não — esta loja está em modo <strong>Prévia Interativa</strong>. Você pode montar seu cesto, testar o Pix simulado e ver o recibo da Prefeitura sem nenhuma cobrança real até a abertura oficial da Temporada 1.</p>
+          </details>
+
+          <details class="faq-item frame-stone">
+            <summary>O Mundo 3D roda no celular?</summary>
+            <p>Sim. O visual PS1 Dark Fantasy foi construído justamente para ser leve, abrir direto no navegador do celular ou computador e rodar liso sem precisar baixar nada.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- RODAPÉ -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <div class="footer-brand-block">
+          <p class="footer-note">Crônica oficial do mundo interativo 3D. Um projeto independente em estética PS1 Dark Fantasy.</p>
+          <div class="footer-links">
+            <a href="#censo">Censo/@</a>
+            <a href="#carteira">Carteira</a>
+            <a href="#como-funciona">Como Funciona</a>
+            <a href="#loja">Loja</a>
+            <a href="#parcerias">Anuncie</a>
+            <a href="../index.html">Mundo 3D</a>
+          </div>
+        </div>
+        <a class="btn btn-gold" href="../index.html">Entrar no Mundo 3D</a>
+      </div>
+
+      <div class="footer-wordmark" aria-hidden="true">REINOS DA MURALHA</div>
+
+      <div class="footer-bottom mono-num">
+        <span>PREFEITURA CENTRAL DA MURALHA &middot; TEMPORADA 01</span>
+        <span>SOLARIS (OESTE) &times; UMBRA (LESTE)</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- GAVETA DO CARRINHO -->
+  <div class="drawer-backdrop" id="cart-backdrop" hidden></div>
+  <aside class="cart-drawer frame-brass-double" id="cart-drawer" aria-label="Cesto da Loja da Muralha" hidden>
+    <div class="cart-head">
+      <div>
+        <h3>Cesto da Muralha</h3>
+        <span class="mono-num cart-target-label" id="cart-target-label">Destino: @yngxan</span>
+      </div>
+      <button type="button" class="icon-close" id="btn-fechar-carrinho" aria-label="Fechar cesto">&times;</button>
+    </div>
+
+    <div class="cart-body" id="cart-items-list"></div>
+
+    <div class="cart-foot">
+      <div class="cart-total-row">
+        <span>Total da Prévia</span>
+        <strong class="mono-num" id="cart-total-value">R$ 0,00</strong>
+      </div>
+      <p class="cart-disclaimer">Prévia interativa: nenhuma cobrança real é gerada.</p>
+      <button type="button" class="btn btn-gold btn-full" id="btn-ir-pix" disabled>Gerar Pix (Prévia)</button>
+      <button type="button" class="btn btn-ghost btn-full btn-sm" id="btn-limpar-carrinho">Limpar cesto</button>
+    </div>
+  </aside>
+
+  <!-- MODAL PIX SIMULADO -->
+  <div class="modal-backdrop" id="pix-modal-backdrop" hidden>
+    <div class="pix-modal frame-brass-double" role="dialog" aria-modal="true" aria-labelledby="pix-modal-title">
+      <div class="pix-head">
+        <div>
+          <span class="mono-tag tag-ember">MODO PRÉVIA &middot; SEM COBRANÇA REAL</span>
+          <h3 id="pix-modal-title">Pergaminho de Pix da Prefeitura</h3>
+        </div>
+        <button type="button" class="icon-close" id="btn-fechar-pix" aria-label="Fechar janela de Pix">&times;</button>
+      </div>
+
+      <div id="pix-step-pay">
+        <div class="pix-summary frame-stone">
+          <div>
+            <span class="pix-k">Morador Destinatário</span>
+            <strong class="mono-num" id="pix-handle">@yngxan</strong>
+          </div>
+          <div>
+            <span class="pix-k">Valor Simulado</span>
+            <strong class="mono-num tag-gold" id="pix-amount">R$ 0,00</strong>
+          </div>
+        </div>
+
+        <ul class="pix-items-mini" id="pix-items-mini"></ul>
+
+        <div class="pix-qr-block">
+          <canvas id="canvas-pix-qr" width="168" height="168" aria-label="QR Code ilustrativo de prévia Pix"></canvas>
+          <div class="pix-code-col">
+            <label for="pix-copy-code">Pix Copia e Cola (ilustrativo)</label>
+            <textarea id="pix-copy-code" readonly rows="3"></textarea>
+            <div class="pix-code-btns">
+              <button type="button" class="btn btn-outline-gold btn-sm" id="btn-copiar-pix">Copiar Código Demo</button>
+              <button type="button" class="btn btn-gold btn-sm" id="btn-simular-pago">Simular Confirmação</button>
+            </div>
+            <span class="mono-num pix-copy-status" id="pix-copy-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+      </div>
+
+      <div id="pix-step-done" hidden>
+        <div class="pix-receipt frame-stone">
+          <div class="receipt-seal mono-num">SELO DE PRÉVIA CONFIRMADO</div>
+          <h4>Equipamento registrado na demonstração!</h4>
+          <p id="pix-done-desc"></p>
+          <div class="receipt-actions">
+            <button type="button" class="btn btn-gold" id="btn-concluir-pix">Voltar à Loja</button>
+            <a class="btn btn-outline-gold" href="../index.html">Entrar no Mundo 3D</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CANVAS OCULTO PRA EXPORTAR CARTEIRA PNG 720x1120 (STORIES) -->
+  <canvas id="canvas-carteira-export" width="720" height="1120" hidden></canvas>
+
+  <!-- TOAST -->
+  <div class="toast mono-num" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

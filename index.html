@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Reinos da Muralha · Mundo 3D PS1</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0c0a16; color: #f0eadc;
+      font-family: "Courier New", Consolas, monospace;
+      user-select: none; -webkit-user-select: none;
+    }
+    #cena {
+      display: block; width: 100vw; height: 100vh;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      touch-action: none;
+      cursor: grab;
+    }
+    #cena:active { cursor: grabbing; }
+
+    /* Placar da Guerra & Topo */
+    .hud-topo {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      flex-wrap: wrap; gap: 8px; pointer-events: none; z-index: 12;
+    }
+    .placar-guerra {
+      pointer-events: auto;
+      background: rgba(14, 11, 24, 0.90);
+      border: 2px solid #8c7852;
+      box-shadow: 0 4px 0 #07050c;
+      padding: 7px 12px;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .placar-lado { font-size: 11px; font-weight: bold; }
+    .sol { color: #ff8e64; }
+    .umb { color: #66ffe0; }
+    .placar-centro {
+      text-align: center; border-left: 1px solid #463d5c; border-right: 1px solid #463d5c;
+      padding: 0 10px;
+    }
+    .placar-tit { font-size: 11px; color: #e8c97e; font-weight: bold; letter-spacing: 0.7px; }
+    .placar-sub { font-size: 10px; color: #c4bed6; }
+
+    .topo-dir {
+      pointer-events: auto;
+      display: flex; gap: 5px;
+      background: rgba(14, 11, 24, 0.90);
+      border: 2px solid #8c7852;
+      box-shadow: 0 4px 0 #07050c;
+      padding: 5px;
+    }
+    .link-site {
+      text-decoration: none; display: inline-flex; align-items: center;
+      font-size: 11px; font-weight: bold; padding: 6px 9px;
+      background: #231e36; color: #e8c97e; border: 2px solid #564a70;
+    }
+    .link-site:hover { background: #332b4f; border-color: #e8c97e; }
+
+    /* Botões retrô PS1 */
+    button {
+      font-family: inherit; font-size: 11px; font-weight: bold;
+      letter-spacing: 0.4px; text-transform: uppercase;
+      padding: 6px 10px; cursor: pointer;
+      background: #231e36; color: #e0d8c8;
+      border: 2px solid #564a70;
+      transition: transform 0.06s;
+    }
+    button:hover { background: #332b4f; border-color: #b89e68; }
+    button:active { transform: translateY(1px); }
+    button.ativo { background: #5b2688; color: #fff2c4; border-color: #e8c97e; }
+    button.acao { background: #1f5c63; color: #d8fff8; border-color: #66ffe0; }
+    button.acao:hover { background: #2a7880; }
+    button.guerra { background: #8a2028; color: #ffe4b8; border-color: #ff9c42; }
+    button.guerra:hover { background: #a82832; }
+    button.ouro { background: #745116; color: #fff2c4; border-color: #e8c97e; }
+    button.ouro:hover { background: #8f641c; }
+
+    /* Card flutuante de Lote / Casa selecionada no Mapa */
+    #card-lote {
+      display: none;
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      background: rgba(14, 11, 24, 0.94);
+      border: 2px solid #e8c97e;
+      box-shadow: 0 5px 0 #07050c;
+      padding: 10px 14px; z-index: 16;
+      min-width: 280px; max-width: 92vw; text-align: center;
+    }
+    #card-lote.aberto { display: block; }
+    .lote-tit { font-size: 13px; color: #ffe9a8; font-weight: bold; }
+    .lote-sub { font-size: 11px; color: #c4bed6; margin: 3px 0 8px; }
+    .lote-btns { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+
+    /* Barra inferior limpa do jogador */
+    .hud-baixo {
+      position: fixed; bottom: 10px; left: 10px; right: 10px;
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+      pointer-events: none; z-index: 14;
+    }
+    .barra {
+      pointer-events: auto;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 5px;
+      background: rgba(14, 11, 24, 0.92);
+      border: 2px solid #6e5f48;
+      box-shadow: 0 4px 0 #07050c;
+      padding: 6px 8px;
+    }
+    .dica {
+      font-size: 10px; color: #c4bcd6;
+      background: rgba(10, 8, 16, 0.78);
+      padding: 3px 9px; border: 1px solid #3c3450;
+    }
+
+    /* Gaveta discreta ⚙ Demo (fechada por padrão) */
+    #gaveta-demo {
+      display: none;
+      position: fixed; bottom: 76px; right: 12px;
+      width: 276px; z-index: 18;
+      background: rgba(14, 11, 24, 0.95);
+      border: 2px solid #8c7852;
+      box-shadow: 0 5px 0 #07050c;
+      padding: 9px; font-size: 10px;
+    }
+    #gaveta-demo.aberto { display: block; }
+    .demo-tit { color: #e8c97e; font-weight: bold; margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .demo-row { display: flex; gap: 4px; margin-bottom: 5px; flex-wrap: wrap; }
+    .demo-row button { flex: 1; font-size: 10px; padding: 5px 4px; }
+
+    /* Modal Onboarding Inicial (Entrar pelo @) */
+    #modal-entrada {
+      display: none; position: fixed; inset: 0; z-index: 28;
+      background: rgba(8, 6, 16, 0.74);
+      align-items: center; justify-content: center; padding: 14px;
+    }
+    #modal-entrada.aberto { display: flex; }
+    .entrada-box {
+      background: #141022; border: 2px solid #e8c97e;
+      box-shadow: 0 8px 0 #06040a; padding: 18px 20px;
+      width: 400px; max-width: 94vw; text-align: center;
+    }
+    .entrada-tit { font-size: 17px; color: #ffe9a8; font-weight: bold; letter-spacing: 1px; }
+    .entrada-desc { font-size: 12px; color: #cfc9df; margin: 8px 0 14px; line-height: 1.5; }
+    .entrada-input {
+      width: 100%; font-family: inherit; font-size: 15px; font-weight: bold;
+      background: #1d172e; color: #fff2c4; text-align: center;
+      border: 2px solid #8c7852; padding: 9px 10px; outline: none; margin-bottom: 10px;
+    }
+    .entrada-input:focus { border-color: #66ffe0; }
+    .entrada-cta { width: 100%; padding: 10px; font-size: 12px; }
+    .entrada-skip {
+      background: transparent; border: none; color: #a89ec0;
+      font-size: 10px; margin-top: 8px; text-decoration: underline;
+    }
+
+    /* Painel Lateral do Quarto (3 abas: Avatar | Rotina | Loja) */
+    #painel-lateral {
+      display: none;
+      position: fixed; top: 66px; right: 12px; bottom: 82px;
+      width: 274px; overflow-y: auto;
+      background: rgba(14, 11, 24, 0.94);
+      border: 2px solid #8c7852;
+      box-shadow: 0 4px 0 #07050c;
+      padding: 9px; z-index: 15; font-size: 11px;
+    }
+    #painel-lateral.aberto { display: block; }
+    .p-tabs { display: flex; gap: 4px; margin-bottom: 9px; }
+    .p-tabs button { flex: 1; font-size: 10px; padding: 6px 3px; }
+    .c-sec { margin-bottom: 9px; border-bottom: 1px solid #352e4a; padding-bottom: 7px; }
+    .c-sec:last-child { border-bottom: none; margin-bottom: 0; }
+    .c-lbl {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 10px; color: #e8c97e; text-transform: uppercase;
+      letter-spacing: 0.5px; margin-bottom: 5px; font-weight: bold;
+    }
+    .tag-pix {
+      font-size: 9px; background: #1f5c63; color: #b8fff2;
+      border: 1px solid #55ffe0; padding: 1px 4px;
+    }
+    .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+    .sw { width: 22px; height: 22px; padding: 0; border: 2px solid #564a70; cursor: pointer; }
+    .sw.ativo { border: 2px solid #fff2c4; box-shadow: 0 0 0 2px #8c7852; }
+    .c-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+    .c-grid button { font-size: 10px; padding: 4px 7px; }
+
+    .stat-box {
+      background: #1a1528; border: 1px solid #483e60;
+      padding: 6px 8px; margin-bottom: 7px; line-height: 1.5;
+    }
+    .xp-bar { width: 100%; height: 8px; background: #0c0914; border: 1px solid #564a70; margin-top: 4px; }
+    .xp-fill { height: 100%; background: #55ffe0; width: 0%; transition: width 0.2s; }
+    .full-btn { width: 100%; margin-top: 4px; text-align: center; }
+    .trab-lista { display: flex; flex-direction: column; gap: 4px; }
+    .trab-btn {
+      width: 100%; display: flex; justify-content: space-between; align-items: center;
+      text-align: left; padding: 5px 7px; font-size: 10px;
+    }
+    .toast-eco { font-size: 10px; color: #66ffe0; min-height: 14px; margin-top: 5px; }
+
+    /* Modal Carteira */
+    #modal-carteira {
+      display: none; position: fixed; inset: 0; z-index: 32;
+      background: rgba(6, 4, 12, 0.85);
+      align-items: center; justify-content: center; padding: 14px;
+    }
+
+    /* Rótulos HTML 2D nítidos projetados do 3D (ZERO pixelização nas letras!) */
+    #rotulos-3d {
+      position: fixed; inset: 0; pointer-events: none; z-index: 8; overflow: hidden;
+    }
+    .rotulo-3d {
+      position: absolute; left: 0; top: 0;
+      transform: translate(-50%, -100%);
+      font-family: "Courier New", Consolas, monospace;
+      font-weight: bold; white-space: nowrap;
+      padding: 2px 7px; border: 2px solid #e8c97e;
+      background: rgba(14, 10, 24, 0.90); color: #fff5d4;
+      font-size: 11px; letter-spacing: 0.4px;
+      box-shadow: 0 2px 0 rgba(0,0,0,0.85);
+      pointer-events: none;
+    }
+    .rotulo-3d.prefeitura { font-size: 13px; border-color: #f0c456; background: rgba(28, 16, 40, 0.94); padding: 3px 10px; }
+    .rotulo-3d.prefeito { border-color: #ffd258; background: rgba(94, 20, 28, 0.95); color: #fff2c4; pointer-events: auto; cursor: pointer; }
+    .rotulo-3d.prefeito:hover { background: #8c202c; }
+    .rotulo-3d.solaris { border-color: #ff9c54; color: #ffe4c4; }
+    .rotulo-3d.umbra { border-color: #55ffe0; color: #d8fff8; }
+    .rotulo-3d.vaga { font-size: 10px; border-color: #c8a866; background: rgba(26, 20, 14, 0.88); color: #f6e2a8; padding: 1px 5px; }
+    .rotulo-3d.fazenda { font-size: 10px; border-color: #d2ac42; background: rgba(34, 26, 14, 0.90); color: #ffe9a8; }
+    .rotulo-3d.jogador_sol { font-size: 12px; border-color: #ffd258; background: rgba(114, 22, 30, 0.96); color: #ffffff; padding: 3px 9px; }
+    .rotulo-3d.jogador_umb { font-size: 12px; border-color: #55ffe0; background: rgba(34, 24, 88, 0.96); color: #ffffff; padding: 3px 9px; }
+    .rotulo-3d.boneco_sol { font-size: 11px; border-color: #ffe999; background: rgba(154, 34, 34, 0.96); color: #fff8dc; padding: 2px 8px; }
+    .rotulo-3d.boneco_umb { font-size: 11px; border-color: #7dfff0; background: rgba(38, 30, 108, 0.96); color: #e8fffb; padding: 2px 8px; }
+
+    /* Caixa de Diálogo RPG com o Prefeito */
+    #dialogo-prefeito {
+      display: none;
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      width: 520px; max-width: 94vw; z-index: 22;
+      background: rgba(14, 10, 24, 0.96);
+      border: 2px solid #f0c456;
+      box-shadow: 0 6px 0 #06040a;
+      padding: 12px 15px;
+    }
+    #dialogo-prefeito.aberto { display: block; }
+    .dlg-topo {
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid #463d5c; padding-bottom: 6px; margin-bottom: 8px;
+    }
+    .dlg-nome { font-size: 13px; color: #f0c456; font-weight: bold; letter-spacing: 0.6px; }
+    .dlg-texto {
+      font-size: 12px; color: #f4eedc; line-height: 1.55; min-height: 44px; margin-bottom: 10px;
+    }
+    .dlg-opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
+    .dlg-opcoes button { font-size: 10px; padding: 5px 8px; }
+    #modal-carteira.aberto { display: flex; }
+    .carteira-box {
+      background: #141022; border: 2px solid #e8c97e;
+      box-shadow: 0 8px 0 #06040a; padding: 12px;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      max-width: 94vw; max-height: 94vh;
+    }
+    #canvas-carteira { width: 340px; max-width: 82vw; height: auto; image-rendering: pixelated; border: 1px solid #4a3f5c; }
+    .carteira-acoes { display: flex; gap: 8px; width: 100%; }
+    .carteira-acoes button { flex: 1; }
+
+    /* Banner Compacto do Tutorial Guiado (topo-centro) */
+    #banner-tutorial {
+      display: none;
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      z-index: 20; max-width: 92vw;
+      background: rgba(14, 10, 24, 0.94);
+      border: 2px solid #f0c456;
+      box-shadow: 0 4px 0 #07050c;
+      padding: 6px 10px;
+      align-items: center; gap: 9px;
+    }
+    #banner-tutorial.aberto { display: flex; }
+    .tut-badge {
+      background: #f0c456; color: #141022; font-weight: bold;
+      font-size: 10px; padding: 2px 6px; flex-shrink: 0;
+    }
+    .tut-texto { font-size: 11px; color: #fff2c4; line-height: 1.35; }
+    .tut-pular { font-size: 10px; padding: 4px 8px; flex-shrink: 0; }
+
+    @media (max-width: 640px) {
+      .placar-guerra { padding: 5px 8px; gap: 6px; }
+      #painel-lateral { width: 230px; top: 106px; }
+      #banner-tutorial { top: 104px; width: 92vw; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="cena"></canvas>
+  <div id="rotulos-3d"></div>
+
+  <!-- Placar da Guerra & Navegação Limpa -->
+  <div class="hud-topo">
+    <div class="placar-guerra">
+      <div class="placar-lado sol">SOLARIS · 62.427</div>
+      <div class="placar-centro">
+        <div class="placar-tit" id="topo-status">PREFEITURA: NEUTRA (SEM DONO) · 1ª GUERRA NO DOMINGO</div>
+        <div class="placar-sub" id="topo-sub">Guerra de Domingo · Clique numa Vaguinha ou Casa no mapa</div>
+      </div>
+      <div class="placar-lado umb">UMBRA · 58.106</div>
+    </div>
+
+    <div class="topo-dir">
+      <a class="link-site" href="./site/">Site</a>
+      <button id="btn-abrir-carteira" class="ouro">Carteira</button>
+    </div>
+  </div>
+
+  <!-- Banner Compacto do Tutorial Guiado -->
+  <div id="banner-tutorial">
+    <span class="tut-badge" id="tut-passo">1/4</span>
+    <span class="tut-texto" id="tut-texto">1/4 · Clique no @prefeito (ou em 💬 Prefeito) para ouvir as regras</span>
+    <button id="btn-pular-tutorial" class="tut-pular">Pular</button>
+  </div>
+
+  <!-- Card Flutuante do Lote / Casa clicada no Mapa -->
+  <div id="card-lote">
+    <div class="lote-tit" id="lote-tit">@yngxan · Lote #15</div>
+    <div class="lote-sub" id="lote-sub">Cidade Solaris · Cabana Simples</div>
+    <div class="lote-btns" id="lote-btns"></div>
+  </div>
+
+  <!-- Modal Inicial de Entrada pelo @ -->
+  <div id="modal-entrada" class="aberto">
+    <div class="entrada-box">
+      <div class="entrada-tit">REINOS DA MURALHA</div>
+      <div class="entrada-desc">
+        Cada seguidor ganha uma <b>vaguinha</b> em <b>Solaris</b> ou <b>Umbra</b>.<br />
+        Treine na escola, trabalhe pra evoluir sua casa e lute todo domingo quando a Muralha cair.
+      </div>
+      <input id="inp-entrada" class="entrada-input" type="text" value="@yngxan" maxlength="24" placeholder="@seu_arroba" />
+      <button id="btn-entrar-jogo" class="ouro entrada-cta">Achar / Construir Minha Casa</button>
+      <button id="btn-explorar-mapa" class="entrada-skip">Só explorar o mapa primeiro</button>
+    </div>
+  </div>
+
+  <!-- Painel Lateral (Dentro da Minha Casa / Quarto) -->
+  <div id="painel-lateral">
+    <div class="p-tabs">
+      <button data-ptab="avatar" class="ativo">Avatar</button>
+      <button data-ptab="rotina">Rotina</button>
+      <button data-ptab="loja">Loja 🔒</button>
+    </div>
+
+    <!-- ABA 1: AVATAR GRÁTIS -->
+    <div id="tab-avatar">
+      <div class="c-sec">
+        <div class="c-lbl">
+          <span>Classe</span>
+          <button id="btn-aleatorio" style="padding:2px 6px; font-size:9px;">🎲 Aleatório</button>
+        </div>
+        <div class="c-grid" id="grid-classe">
+          <button data-classe="guerreiro">Guerreiro</button>
+          <button data-classe="mago" class="ativo">Mago</button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Sexo</span></div>
+        <div class="c-grid" data-grupo="sexo">
+          <button data-val="M" class="ativo">Masculino</button>
+          <button data-val="F">Feminino</button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Tom de Pele</span></div>
+        <div class="swatches" id="sw-pele">
+          <button class="sw" data-val="0xf0c8a8" style="background:#f0c8a8"></button>
+          <button class="sw ativo" data-val="0xd2a486" style="background:#d2a486"></button>
+          <button class="sw" data-val="0xa67454" style="background:#a67454"></button>
+          <button class="sw" data-val="0x684532" style="background:#684532"></button>
+          <button class="sw" data-val="0xaec2c8" style="background:#aec2c8"></button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Cabelo Anime PS1</span></div>
+        <div class="c-grid" data-grupo="cabeloEstilo">
+          <button data-val="curto" class="ativo">Curto</button>
+          <button data-val="longo">Longo</button>
+          <button data-val="espetado">Espetado</button>
+          <button data-val="careca">Careca</button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Barba</span></div>
+        <div class="c-grid" data-grupo="barbaEstilo">
+          <button data-val="nenhuma" class="ativo">Sem</button>
+          <button data-val="curta">Curta</button>
+          <button data-val="mago">De Mago</button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Cor do Cabelo</span></div>
+        <div class="swatches" id="sw-cabelo">
+          <button class="sw ativo" data-val="0x2d201a" style="background:#2d201a"></button>
+          <button class="sw" data-val="0x121016" style="background:#121016"></button>
+          <button class="sw" data-val="0xd8d4ca" style="background:#d8d4ca"></button>
+          <button class="sw" data-val="0x9c3d22" style="background:#9c3d22"></button>
+          <button class="sw" data-val="0xd4a846" style="background:#d4a846"></button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Cor da Túnica (Nv.1)</span></div>
+        <div class="swatches" id="sw-roupa">
+          <button class="sw ativo" data-val="0x9e927c" style="background:#9e927c"></button>
+          <button class="sw" data-val="0x7c282e" style="background:#7c282e"></button>
+          <button class="sw" data-val="0x2f3b7c" style="background:#2f3b7c"></button>
+          <button class="sw" data-val="0x32583a" style="background:#32583a"></button>
+          <button class="sw" data-val="0x26232e" style="background:#26232e"></button>
+          <button class="sw" data-val="0xa67c32" style="background:#a67c32"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ABA 2: ROTINA (ESCOLA + TRABALHO + EVOLUIR CASA) -->
+    <div id="tab-rotina" style="display:none;">
+      <div class="stat-box">
+        <div><b id="eco-arroba" style="color:#ffe9a8;">@yngxan</b> · <span id="eco-cla" style="color:#66ffe0;">SOLARIS</span></div>
+        <div>NÍVEL: <b id="eco-nivel" style="color:#66ffe0;">NV. 1</b> <span id="eco-xp-txt" style="color:#a89ec0;">(0/40 XP)</span></div>
+        <div class="xp-bar"><div class="xp-fill" id="eco-xp-fill"></div></div>
+        <div style="margin-top:4px;">OURO: <b id="eco-ouro" style="color:#e8c97e;">45</b> · CASA: <b id="eco-casa-nome">Cabana</b></div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Manhã · Escola / Treino</span><span id="eco-est-nv" style="color:#66ffe0;">Nv.1</span></div>
+        <button id="btn-treinar" class="acao full-btn">Treinar na Escola (+22 XP)</button>
+        <button id="btn-up-estudo" class="full-btn">Melhorar Estudo (30 Ouro)</button>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Tarde · Trabalho</span><span id="eco-ofi-nv" style="color:#e8c97e;">Oficina Nv.1</span></div>
+        <div class="trab-lista" id="lista-trabalhos"></div>
+        <button id="btn-trabalhar" class="ouro full-btn" style="margin-top:6px;">Trabalhar Agora (+14 Ouro)</button>
+        <button id="btn-up-oficina" class="full-btn">Melhorar Oficina (35 Ouro)</button>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Evoluir Minha Casa no Mapa</span></div>
+        <button id="btn-up-casa" class="ouro full-btn">🏠 Evoluir Casa (40 Ouro)</button>
+        <button id="btn-pin" class="full-btn" style="margin-top:6px;">🔒 Travar @ com PIN</button>
+        <div class="toast-eco" id="eco-toast"></div>
+      </div>
+    </div>
+
+    <!-- ABA 3: LOJA (SKINS ESPECIAIS + CAPAS + AURAS + 6 PETS) -->
+    <div id="tab-loja" style="display:none;">
+      <div class="c-sec">
+        <div class="c-lbl"><span>Skins Especiais 3D</span><span class="tag-pix">PROVAR · PIX</span></div>
+        <div class="c-grid" data-grupo="skin">
+          <button data-val="normal" class="ativo">Anime PS1</button>
+          <button data-val="esqueleto">Esqueleto (R$5)</button>
+          <button data-val="espectro">Espectro (R$5)</button>
+          <button data-val="cavaleiro_abissal">Abissal (R$9,90)</button>
+          <button data-val="templario_solaris">Templário (R$9,90)</button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Capa nas Costas</span><span class="tag-pix">PIX R$ 2</span></div>
+        <div class="c-grid" data-grupo="capa">
+          <button data-val="nenhuma" class="ativo">Sem</button>
+          <button data-val="solaris">Solaris</button>
+          <button data-val="umbra">Umbra</button>
+          <button data-val="negra">Negra</button>
+          <button data-val="dourada">Ouro</button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Aura Mágica</span><span class="tag-pix">PIX R$ 5</span></div>
+        <div class="c-grid" data-grupo="aura">
+          <button data-val="nenhuma" class="ativo">Sem</button>
+          <button data-val="fogo">Fogo</button>
+          <button data-val="arcana">Arcana</button>
+          <button data-val="sombra">Sombra</button>
+        </div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Pets 3D Animados</span><span class="tag-pix">PIX R$ 5</span></div>
+        <div class="c-grid" data-grupo="pet">
+          <button data-val="nenhum" class="ativo">Sem</button>
+          <button data-val="corvo">Corvo</button>
+          <button data-val="lobo">Lobo</button>
+          <button data-val="espirito">Espírito</button>
+          <button data-val="dragaozinho">Dragãozinho</button>
+          <button data-val="cranio_flamejante">Crânio</button>
+          <button data-val="gato_mago">Gato Mago</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gaveta Discreta ⚙ Demo (Controles de Teste & Gravação de Reels) -->
+  <div id="gaveta-demo">
+    <div class="demo-tit">
+      <span>⚙ MODO DEMO / REELS</span>
+      <button id="btn-fechar-demo" style="padding:1px 5px; font-size:9px;">X</button>
+    </div>
+    <div class="demo-row">
+      <button id="demo-manha" data-fase="manha" class="ativo">☀ Manhã (Escola)</button>
+      <button id="demo-tarde" data-fase="tarde">🌤 Tarde (Trabalho)</button>
+      <button id="demo-noite" data-fase="noite">🌙 Noite (Casa)</button>
+    </div>
+    <div class="demo-row">
+      <button id="demo-imp-menos">Imposto -5%</button>
+      <button id="demo-imp-mais">Imposto +5%</button>
+    </div>
+    <div class="demo-row">
+      <button id="demo-guerra" class="guerra">⚔ Simular Guerra (Cair Muralha)</button>
+    </div>
+    <div class="demo-row">
+      <button id="demo-nv1">Ver Nv.1</button>
+      <button id="demo-nv10">Ver Nv.10</button>
+    </div>
+    <div class="demo-row">
+      <button id="demo-sol">Clã Solaris</button>
+      <button id="demo-umb">Clã Umbra</button>
+    </div>
+    <div class="demo-row">
+      <button id="demo-prefeito" class="ouro">👑 Ver Prefeito no Quarto</button>
+    </div>
+    <div class="demo-row">
+      <button id="demo-reiniciar-tutorial" class="acao">🎓 Reiniciar Tutorial</button>
+    </div>
+  </div>
+
+  <!-- Modal Carteira -->
+  <div id="modal-carteira">
+    <div class="carteira-box">
+      <canvas id="canvas-carteira" width="480" height="720"></canvas>
+      <div class="carteira-acoes">
+        <button id="btn-baixar-carteira" class="ouro">Baixar PNG (Stories)</button>
+        <button id="btn-fechar-carteira">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Caixa de Diálogo RPG com o Prefeito -->
+  <div id="dialogo-prefeito">
+    <div class="dlg-topo">
+      <span class="dlg-nome">👑 PREFEITO DA MURALHA (@prefeito)</span>
+      <button id="btn-fechar-dlg" style="padding:2px 7px; font-size:10px;">Fechar</button>
+    </div>
+    <div class="dlg-texto" id="dlg-texto"></div>
+    <div class="dlg-opcoes">
+      <button data-dlg="guerra">⚔ Como funciona a Guerra?</button>
+      <button data-dlg="imposto">💰 Imposto e Revolta hoje?</button>
+      <button data-dlg="casa">🏠 Como evoluo minha casa?</button>
+      <button data-dlg="quarto" class="ouro">👑 Ver Prefeito de perto</button>
+    </div>
+  </div>
+
+  <!-- Barra Inferior Limpa do Jogador -->
+  <div class="hud-baixo">
+    <div class="barra" id="barra-mapa">
+      <button id="btn-ir-minha-casa" class="ouro">🏠 Minha Casa</button>
+      <button id="btn-seguir-boneco">👁 Seguir Meu Boneco</button>
+      <button id="btn-falar-prefeito" class="acao">💬 Prefeito</button>
+      <button id="btn-trocar-arroba">🔍 Buscar @</button>
+      <button id="btn-demo-mapa">⚙ Demo</button>
+    </div>
+
+    <div class="barra" id="barra-quarto" style="display:none;">
+      <button id="btn-voltar-mapa" class="ouro">⬅ Voltar pro Mapa</button>
+      <button id="btn-acao" class="acao">⚔ Ação</button>
+      <button id="btn-toggle-painel" class="ativo">Painel</button>
+      <button id="btn-demo-quarto">⚙ Demo</button>
+    </div>
+
+    <div class="dica" id="dica-controle">WASD / Setas ou Botão Direito: mover mapa · Botão Esquerdo: girar · Scroll: zoom · Clique em vagas/casas</div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
