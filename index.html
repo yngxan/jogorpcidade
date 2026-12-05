@@ -389,24 +389,6 @@
     }
     #pilula-rotina .pil-en { color: #ffd24d; font-weight: bold; }
     #pilula-rotina.oculta { display: none; }
-    #seletor-bairro {
-      pointer-events: auto;
-      display: inline-flex; align-items: center; gap: 5px;
-      background: rgba(14, 11, 24, 0.58);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(232, 201, 126, 0.48);
-      box-shadow: 0 3px 0 rgba(7, 5, 12, 0.78);
-      padding: 3px 6px; font-size: 10px; color: #ffe9a8; font-weight: bold;
-    }
-    #seletor-bairro.oculta { display: none; }
-    #seletor-bairro button {
-      padding: 2px 5px; font-size: 9px; line-height: 1.1;
-      background: rgba(35, 30, 54, 0.72);
-      border: 1px solid rgba(232, 201, 126, 0.36);
-      color: #ffe9a8;
-    }
-    #seletor-bairro button:disabled { opacity: 0.35; cursor: default; }
     .trab-lista { display: flex; flex-direction: column; gap: 4px; }
     .trab-btn {
       width: 100%; display: flex; justify-content: space-between; align-items: center;
@@ -636,7 +618,6 @@
     body.hud-limpo #chat-wrap,
     body.hud-limpo #hud-pilulas,
     body.hud-limpo #pilula-rotina,
-    body.hud-limpo #seletor-bairro,
     body.hud-limpo #banner-tutorial,
     body.hud-limpo #card-lote,
     body.hud-limpo #card-obra,
@@ -720,8 +701,6 @@
       #chat-wrap { bottom: calc(56px + env(safe-area-inset-bottom)); left: 6px; right: auto; z-index: 15; }
       #hud-pilulas { top: 44px; left: 6px; gap: 4px; max-width: calc(100vw - 54px); }
       #pilula-rotina { padding: 3px 6px; font-size: 9px; gap: 4px; }
-      #seletor-bairro { padding: 2px 4px; font-size: 9px; gap: 3px; }
-      #seletor-bairro button { padding: 2px 4px; font-size: 8.5px; }
       body.tutorial-ativo #hud-pilulas,
       body.tutorial-ativo #pilula-rotina { display: none; }
       body.na-dungeon #chat-wrap { display: none !important; }
@@ -1036,7 +1015,6 @@
     body.modo-reels #painel-lateral,
     body.modo-reels #hud-pilulas,
     body.modo-reels #pilula-rotina,
-    body.modo-reels #seletor-bairro,
     body.modo-reels #dungeon-hud-topo,
     body.modo-reels #dungeon-vitoria,
     body.modo-reels #toast-eco {
@@ -1088,17 +1066,12 @@
     </div>
   </div>
 
-  <!-- Mini-indicador discreto da Rotina e Seletor de Bairros no Mapa -->
+  <!-- Mini-indicador discreto da Rotina no Mapa -->
   <div id="hud-pilulas">
     <button type="button" id="pilula-rotina" title="Abrir Rotina do Morador">
       <span id="pil-fase">☀ Manhã · 18s</span>
       <span class="pil-en" id="pil-energia">⚡ 10/10</span>
     </button>
-    <div id="seletor-bairro" title="Trocar Bairro (24 lotes por bairro)">
-      <button type="button" id="btn-bairro-ant" aria-label="Bairro anterior">◀</button>
-      <span id="bairro-atual-lbl">Bairro #1</span>
-      <button type="button" id="btn-bairro-prox" aria-label="Próximo bairro">▶</button>
-    </div>
   </div>
 
   <!-- Banner Compacto do Tutorial Guiado -->
@@ -1111,8 +1084,8 @@
 
   <!-- Card Flutuante do Lote / Casa clicada no Mapa -->
   <div id="card-lote">
-    <div class="lote-tit" id="lote-tit">@yngxan · Lote #15</div>
-    <div class="lote-sub" id="lote-sub">Cidade Solaris · Cabana Simples</div>
+    <div class="lote-tit" id="lote-tit">@yngxan · Casa #15</div>
+    <div class="lote-sub" id="lote-sub">SOLARIS · Cabana Simples</div>
     <div class="lote-btns" id="lote-btns"></div>
   </div>
 

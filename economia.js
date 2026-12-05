@@ -45,6 +45,7 @@ export function setObrasLocal(patch) {
 }
 export const LOTES_POR_BAIRRO = 24;
 export const MAX_BAIRROS = 99;
+export const MAX_LOTES_LADO = 50000;
 export const FOCOS_ROTINA = ['auto', 'ouro', 'xp', 'dungeon', 'obra'];
 
 function energiaMaxPorNivel(nivel) {
@@ -54,7 +55,7 @@ function energiaMaxPorNivel(nivel) {
 export function normalizarLoteLocal(idx) {
   const n = Math.trunc(Number(idx));
   if (!Number.isFinite(n)) return 0;
-  return ((n % LOTES_POR_BAIRRO) + LOTES_POR_BAIRRO) % LOTES_POR_BAIRRO;
+  return ((n % MAX_LOTES_LADO) + MAX_LOTES_LADO) % MAX_LOTES_LADO;
 }
 
 export function normalizarBairro(b) {
@@ -488,10 +489,9 @@ export function desenharCarteiraCanvas(canvasDestino, estado, fotoDataUrl) {
     const trab = TRABALHOS.find((t) => t.id === estado.trabalho)?.nome || 'Fazendeiro';
     const classeTxt = estado.classe === 'guerreiro' ? 'GUERREIRO' : 'MAGO';
     const casaTxt = NOMES_CASAS[Math.min(2, (estado.nivelCasa || 1) - 1)];
-    const bairroNum = normalizarBairro(estado.bairro);
-    const loteGlobal = (bairroNum - 1) * LOTES_POR_BAIRRO + normalizarLoteLocal(estado.loteLocal) + 1;
+    const casaNum = normalizarLoteLocal(estado.lotIdx ?? estado.loteLocal) + 1;
     const linhas = [
-      ['ENDEREÇO', `BAIRRO #${bairroNum} · LOTE #${loteGlobal}`],
+      ['ENDEREÇO', `${isSol ? 'SOLARIS' : 'UMBRA'} · CASA #${casaNum}`],
       ['CLASSE', `${classeTxt} · NV. ${estado.nivel}`],
       ['CASA', casaTxt.toUpperCase()],
       ['TRABALHO', trab.toUpperCase()],
@@ -583,9 +583,7 @@ export function gerarCardStories(estado, opts = {}) {
   const arroba = String(st.arroba || '@morador').startsWith('@') ? String(st.arroba || '@morador') : `@${st.arroba}`;
   const nivel = Math.max(1, Math.trunc(Number(st.nivel) || 1));
   const classeNome = st.classe === 'guerreiro' ? 'Guerreiro' : 'Mago';
-  const bairro = normalizarBairro(st.bairro);
-  const loteLocal = normalizarLoteLocal(st.loteLocal);
-  const loteGlobal = (bairro - 1) * LOTES_POR_BAIRRO + loteLocal + 1;
+  const casaNum = normalizarLoteLocal(st.lotIdx ?? st.loteLocal) + 1;
   const ouro = Math.max(0, Math.round(Number(st.ouro) || 0));
   const pontosCla = Math.max(0, Math.round(Number(st.pontosCla) || 0));
   const casaNome = NOMES_CASAS[Math.min(2, Math.max(0, (Number(st.nivelCasa) || 1) - 1))];
@@ -758,7 +756,7 @@ export function gerarCardStories(estado, opts = {}) {
 
   // 8. Cartoes de Dados do Grimorio
   const cards = [
-    { rotulo: 'ENDERECO NA MURALHA', valor: `Bairro #${bairro} · Lote #${loteGlobal}`, cor: '#ffe9a8' },
+    { rotulo: 'ENDERECO NA MURALHA', valor: `${isSol ? 'Solaris' : 'Umbra'} · Casa #${casaNum}`, cor: '#ffe9a8' },
     { rotulo: 'OURO NO COFRE', valor: `${ouro.toLocaleString('pt-BR')} MOEDAS`, cor: '#ffd24d' },
     { rotulo: 'PONTOS DE CLA', valor: `${pontosCla.toLocaleString('pt-BR')} PTS`, cor: corCiano },
   ];

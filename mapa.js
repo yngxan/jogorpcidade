@@ -1,33 +1,27 @@
-// Mapa 3D PS1 HD Dark Fantasy · Arquitetura Nível Estúdio:
-// - Palácio/Prefeitura Gótica Monumental (4 torres, relógio dourado, vitral, escadaria real + @prefeito clicável)
-// - Cabanas em 2 águas perfeitas (frontão enxaimel, varanda com pilares, chaminé, lanterna)
-// - Vaguinhas limpas com pedras nos cantos + postes de luz, arbustos, pedras e poço na praça
-// - Rótulos exportados como pontos 3D (renderizados em HTML 100% nítido sobre o canvas!)
+// Mapa 3D PS1 HD Dark Fantasy · Arquipélago de 3 Ilhas + 2 Pontes Colossais + Engine de Chunks
+// - Ilha Central Cívica (raio 36): Prefeitura monumental + @prefeito + Entrada da Dungeon (0, -22)
+// - 2 Pontes Colossais (x = ±36..±60) com Portões-Muralha em x = ±48 (destrutíveis na Guerra)
+// - Ilha Solaris (-80, 0) e Ilha Umbra (+80, 0) com expansão orgânica em leque + Chunks 32×32m + Super-Chunks 128×128m
+// - Água animada no Shader GPU + Sombra móvel com snap de 2m + Culling de NPCs > 65m
 import * as THREE from './vendor/three.module.min.js';
 import { matPS1, meshPS1 } from './ps1.js';
 import { criarPersonagem } from './personagens.js';
 import { criarPrefeito, criarSkin } from './skins3d.js';
 import { criarEntradaDungeon } from './dungeon3d.js';
-import { criarSistemaExpansao, expandirPontoIlha } from './expansao.js';
+import {
+  obterLayoutArquipelago,
+  ARQUIPELAGO_CONFIG,
+  VAGAS_PADRAO,
+  minAbsXLeque,
+} from './layoutIlha.js';
+import { criarChunksCidade } from './chunksCidade.js';
 
-const PREFIXOS_SIM = [
-  'lucas', 'bia', 'pedro', 'rafa', 'gabi', 'diego', 'matheus', 'ana', 'kaua', 'thiago',
-  'bruna', 'vitor', 'caio', 'lari', 'joao', 'igor', 'nina', 'leo', 'kauan', 'shiru',
-  'luan', 'sofia', 'enzo', 'yuri', 'clara', 'renan', 'bela', 'davi', 'leticia', 'heitor',
-];
-function nomeSimulado(faccao, bairro, idx) {
-  const base = PREFIXOS_SIM[(idx + bairro * 7 + (faccao === 'umbra' ? 11 : 0)) % PREFIXOS_SIM.length];
-  return `@${base}_${(bairro - 1) * 24 + idx + 1}`;
-}
-
-// Helper: Telhado em 2 águas perfeito (dois planos/placas inclinadas + 2 frontões triangulares fechados!)
 function criarTelhadoDuasAguas(largura, profundidade, altura, matTelhado, matFrontao, matMadeira) {
   const g = new THREE.Group();
   const meiaLarg = largura / 2;
   const compAgua = Math.hypot(meiaLarg + 0.22, altura);
   const ang = Math.atan2(altura, meiaLarg);
 
-  // Água esquerda e direita
   const aguaE = meshPS1(new THREE.BoxGeometry(compAgua, 0.14, profundidade + 0.45), matTelhado, 0.85);
   aguaE.position.set(-meiaLarg / 2 - 0.05, altura / 2, 0);
   aguaE.rotation.z = ang;
@@ -38,12 +32,10 @@ function criarTelhadoDuasAguas(largura, profundidade, altura, matTelhado, matFro
   aguaD.rotation.z = -ang;
   g.add(aguaD);
 
-  // Cumeeira de madeira no topo
   const cum = meshPS1(new THREE.BoxGeometry(0.22, 0.20, profundidade + 0.56), matMadeira, 0.55);
   cum.position.y = altura + 0.04;
   g.add(cum);
 
-  // Frontões triangulares fechando frente e trás da casa!
   const shape = new THREE.Shape();
   shape.moveTo(-meiaLarg, 0);
   shape.lineTo(meiaLarg, 0);
@@ -57,25 +49,33 @@ function criarTelhadoDuasAguas(largura, profundidade, altura, matTelhado, matFro
   return g;
 }
 
+function pushTri(arr, a, b, c) {
+  arr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+}
+
 export function criarMapaMuralha(opcoes = {}) {
   const grupo = new THREE.Group();
-  // VFX (partículas) opcional, injetado pelo main.js
   const vfx = opcoes.vfx || null;
-  // Callback de eventos visuais pro main.js (tremer câmera, flash, onda...)
   const aoEvento = typeof opcoes.aoEvento === 'function' ? opcoes.aoEvento : () => {};
   if (vfx) grupo.add(vfx.grupo);
+
+  const layout = obterLayoutArquipelago();
+  const R_CENTRAL = ARQUIPELAGO_CONFIG.R_CENTRAL;
+  const PONTE_LARGURA = ARQUIPELAGO_CONFIG.PONTE_LARGURA;
+
   const posLanternas = [];
   const fogosEscola = [];
   const forjas = {};
   const minas = {};
   const arvoresLenhador = { solaris: [], umbra: [] };
+  const alvosClick = [];
 
-  // Materiais ricos PS1 HD
+  // Materiais PS1 HD
   const matGramaSol = matPS1(0x4b5c34, 'chao_pedra');
   const matGramaUmb = matPS1(0x2a4542, 'chao_pedra');
+  const matGramaCentral = matPS1(0x44563a, 'chao_pedra');
   const matTerra = matPS1(0x755c43, 'chao_pedra');
   const matCalcada = matPS1(0x887f82, 'chao_pedra');
-  const matVagaChao = matPS1(0x866d50, 'chao_pedra');
   const matPedra = matPS1(0x7d7580, 'pedra');
   const matPedraClara = matPS1(0x9a929e, 'pedra');
   const matPedraEscura = matPS1(0x4b4554, 'pedra');
@@ -98,11 +98,17 @@ export function criarMapaMuralha(opcoes = {}) {
   const matCristal = matPS1(0x55ffe0, 'ruido', { semTextura: true, emissive: 0x22e0be, emissiveIntensity: 1.7 });
   const matOuro = matPS1(0xf0c456, 'metal');
   const matAgua = matPS1(0x3a82c4, 'ruido', { semTextura: true, emissive: 0x164470, emissiveIntensity: 0.4 });
-
   const matPrefBandeira = matPS1(0xa62834, 'manto_arcano', { doubleSide: true });
   const matPrefDetalhe = matPS1(0xf0c456, 'metal');
 
-  // Lista de rótulos 3D para o main.js projetar em HTML 100% nítido!
+  const matEspuma = new THREE.MeshBasicMaterial({
+    color: 0xdff6ff,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
   const marcadores = [];
   function registrarMarcador(id, texto, pos, estilo = 'padrao') {
     const m = { id, texto, pos: pos.clone(), estilo, ativo: true };
@@ -111,74 +117,37 @@ export function criarMapaMuralha(opcoes = {}) {
   }
 
   // =======================================================
-  // 1. ILHA 3D ESTILIZADA PS1 + PENHASCOS + RELEVOS + ÁGUA/PORTO
+  // 1. OCEANO 4200×4200 NO SHADER GPU (ZERO LOOP CPU!)
   // =======================================================
-  const ANG_BAIA_SOL = 2.04;
-  const ANG_BAIA_UMB = 1.10;
-  function distAng(a, b) {
-    return Math.atan2(Math.sin(a - b), Math.cos(a - b));
-  }
-  function fatorBaia(ang) {
-    const dSol = distAng(ang, ANG_BAIA_SOL);
-    const dUmb = distAng(ang, ANG_BAIA_UMB);
-    return Math.exp(-Math.pow(dSol / 0.22, 2)) + Math.exp(-Math.pow(dUmb / 0.22, 2));
-  }
-  function raioIlha(ang) {
-    const base = 45.4
-      + Math.sin(ang * 3 + 0.5) * 1.35
-      + Math.cos(ang * 5 - 0.8) * 0.75;
-    // Mantém a crista central (x = 0) firme até z = ±45 para apoiar toda a Muralha Divisória
-    const cristaMuralha = 2.0 * Math.exp(-Math.pow(Math.cos(ang) / 0.14, 2));
-    return base + cristaMuralha - 18.2 * fatorBaia(ang);
-  }
+  const uTempoAgua = { value: 0 };
+  const matAguaMar = matPS1(0x1f82ad, 'ruido', { emissive: 0x0b3c58, emissiveIntensity: 0.48 });
+  const origAguaOnBefore = matAguaMar.onBeforeCompile;
+  matAguaMar.onBeforeCompile = (sh, renderer) => {
+    if (origAguaOnBefore) origAguaOnBefore(sh, renderer);
+    sh.uniforms.uTempo = uTempoAgua;
+    sh.vertexShader = 'uniform float uTempo;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       transformed.y += sin(transformed.x * 0.085 + uTempo * 1.35) * 0.14 + cos(transformed.z * 0.095 - uTempo * 1.05) * 0.11;`
+    );
+  };
+  matAguaMar.customProgramCacheKey = () => 'agua_ps1_gpu_v1';
 
-  // Malha da ilha em 48 setores angulares divididos exatamente em x = 0 (Solaris x<=0, Umbra x>=0)
-  const N_ANG_ILHA = 48;
-  const posTopoSol = [];
-  const posTopoUmb = [];
-  const posPenhasco = [];
-  function pushTri(arr, a, b, c) {
-    arr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  const geoAgua = new THREE.PlaneGeometry(14000, 14000, 96, 96);
+  geoAgua.rotateX(-Math.PI / 2);
+  const uvAgua = geoAgua.attributes.uv;
+  for (let i = 0; i < uvAgua.count; i++) {
+    uvAgua.setXY(i, uvAgua.getX(i) * 1800, uvAgua.getY(i) * 1800);
   }
-  function pontoIlha(ang, escalaR, y) {
-    const rad = raioIlha(ang) * escalaR;
-    return [Math.cos(ang) * rad, y, Math.sin(ang) * rad];
-  }
-  for (let i = 0; i < N_ANG_ILHA; i++) {
-    const a0 = (i / N_ANG_ILHA) * Math.PI * 2;
-    const a1 = ((i + 1) / N_ANG_ILHA) * Math.PI * 2;
-    const am = (a0 + a1) / 2;
-    const ehSolaris = Math.cos(am) < 0;
-    const arrTopo = ehSolaris ? posTopoSol : posTopoUmb;
+  const planoAgua = new THREE.Mesh(geoAgua, matAguaMar);
+  planoAgua.position.y = -1.2;
+  planoAgua.receiveShadow = true;
+  planoAgua.userData.naoAgrupar = true;
+  grupo.add(planoAgua);
 
-    // Anéis planos do platô (y = 0) garantindo área 100% nivelada sob cidade, fazendas e dungeon
-    const pC = [0, 0, 0];
-    const r1_0 = pontoIlha(a0, 0.52, 0), r1_1 = pontoIlha(a1, 0.52, 0);
-    const r2_0 = pontoIlha(a0, 0.86, 0), r2_1 = pontoIlha(a1, 0.86, 0);
-    const b0 = pontoIlha(a0, 1.0, 0), b1 = pontoIlha(a1, 1.0, 0);
-    pushTri(arrTopo, pC, r1_1, r1_0);
-    pushTri(arrTopo, r1_0, r1_1, r2_1);
-    pushTri(arrTopo, r1_0, r2_1, r2_0);
-    pushTri(arrTopo, r2_0, r2_1, b1);
-    pushTri(arrTopo, r2_0, b1, b0);
-
-    // Encosta / penhasco descendo para baixo do nível da água (y = -2.8)
-    const j0 = Math.sin(i * 2.7) * 0.18;
-    const j1 = Math.sin((i + 1) * 2.7) * 0.18;
-    const kBaia0 = Math.min(1, fatorBaia(a0));
-    const kBaia1 = Math.min(1, fatorBaia(a1));
-    const escMed0 = 1.045 + kBaia0 * 0.035;
-    const escMed1 = 1.045 + kBaia1 * 0.035;
-    const m0 = pontoIlha(a0, escMed0, -0.78 + j0);
-    const m1 = pontoIlha(a1, escMed1, -0.78 + j1);
-    const f0 = pontoIlha(a0, 1.13 + kBaia0 * 0.05, -2.8);
-    const f1 = pontoIlha(a1, 1.13 + kBaia1 * 0.05, -2.8);
-    pushTri(posPenhasco, b0, b1, m1);
-    pushTri(posPenhasco, b0, m1, m0);
-    pushTri(posPenhasco, m0, m1, f1);
-    pushTri(posPenhasco, m0, f1, f0);
-  }
-
+  // =======================================================
+  // 2. ILHA CENTRAL CÍVICA ((0, 0), RAIO 36) + PENHASCO + ESPUMA
+  // =======================================================
   function criarMalhaSetores(posicoes, mat, metro) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
@@ -186,242 +155,482 @@ export function criarMapaMuralha(opcoes = {}) {
     m.userData.naoAgrupar = true;
     return m;
   }
-  const meshTopoSol = criarMalhaSetores(posTopoSol, matGramaSol, 2.6);
-  const meshTopoUmb = criarMalhaSetores(posTopoUmb, matGramaUmb, 2.6);
-  const meshPenhasco = criarMalhaSetores(posPenhasco, matPedraEscura, 1.8);
-  grupo.add(meshTopoSol, meshTopoUmb, meshPenhasco);
 
-  // Relevos orgânicos nas bordas (fora de lotes, escolas, fazendas, Prefeitura, Dungeon e baías)
-  const MORROS_BORDA = [
-    { x: -16, z: -24, r: 6.2, h: 3.1 },
-    { x: -25, z: -21, r: 5.8, h: 2.7 },
-    { x: -32, z: -16, r: 5.0, h: 2.3 },
-    { x: -22, z: -31, r: 6.0, h: 3.5 },
-    { x: 16, z: -24, r: 6.2, h: 3.1 },
-    { x: 25, z: -21, r: 5.8, h: 2.7 },
-    { x: 32, z: -16, r: 5.0, h: 2.3 },
-    { x: 22, z: -31, r: 6.0, h: 3.5 },
-    { x: -36, z: 11, r: 5.4, h: 2.5 },
-    { x: 36, z: 11, r: 5.4, h: 2.5 },
-    { x: -26, z: 20, r: 5.6, h: 2.9 },
-    { x: 26, z: 20, r: 5.6, h: 2.9 },
-    { x: -31, z: 15.5, r: 4.5, h: 2.0 },
-    { x: 31, z: 15.5, r: 4.5, h: 2.0 },
-  ];
+  const N_ANG_CENTRAL = 40;
+  const posTopoCentral = [];
+  const posPenhascoCentral = [];
+  const posEspumaCentral = [];
+  function raioCentral(ang) {
+    const cristaPonte = 1.6 * Math.exp(-Math.pow(Math.sin(ang) / 0.16, 2));
+    return R_CENTRAL + cristaPonte + Math.sin(ang * 5 + 0.4) * 0.75 + Math.cos(ang * 3 - 0.7) * 0.65;
+  }
+  for (let i = 0; i < N_ANG_CENTRAL; i++) {
+    const a0 = (i / N_ANG_CENTRAL) * Math.PI * 2;
+    const a1 = ((i + 1) / N_ANG_CENTRAL) * Math.PI * 2;
+    const r0 = raioCentral(a0);
+    const r1 = raioCentral(a1);
+    const pC = [0, 0, 0];
+    const i0 = [Math.cos(a0) * r0 * 0.56, 0, Math.sin(a0) * r0 * 0.56];
+    const i1 = [Math.cos(a1) * r1 * 0.56, 0, Math.sin(a1) * r1 * 0.56];
+    const b0 = [Math.cos(a0) * r0, 0, Math.sin(a0) * r0];
+    const b1 = [Math.cos(a1) * r1, 0, Math.sin(a1) * r1];
+    pushTri(posTopoCentral, pC, i1, i0);
+    pushTri(posTopoCentral, i0, i1, b1);
+    pushTri(posTopoCentral, i0, b1, b0);
 
-  function alturaRelevo(x, z) {
-    let hMax = 0;
-    for (const m of MORROS_BORDA) {
-      const d = Math.hypot(x - m.x, z - m.z);
-      if (d < m.r) {
-        const k = 0.5 * (1 + Math.cos((Math.PI * d) / m.r));
-        const h = m.h * k;
-        if (h > hMax) hMax = h;
+    const j0 = Math.sin(i * 2.3) * 0.16;
+    const j1 = Math.sin((i + 1) * 2.3) * 0.16;
+    const m0 = [Math.cos(a0) * r0 * 1.05, -0.82 + j0, Math.sin(a0) * r0 * 1.05];
+    const m1 = [Math.cos(a1) * r1 * 1.05, -0.82 + j1, Math.sin(a1) * r1 * 1.05];
+    const f0 = [Math.cos(a0) * r0 * 1.14, -2.8, Math.sin(a0) * r0 * 1.14];
+    const f1 = [Math.cos(a1) * r1 * 1.14, -2.8, Math.sin(a1) * r1 * 1.14];
+    pushTri(posPenhascoCentral, b0, b1, m1);
+    pushTri(posPenhascoCentral, b0, m1, m0);
+    pushTri(posPenhascoCentral, m0, m1, f1);
+    pushTri(posPenhascoCentral, m0, f1, f0);
+
+    const eIn0 = [Math.cos(a0) * r0 * 1.06, 0, Math.sin(a0) * r0 * 1.06];
+    const eIn1 = [Math.cos(a1) * r1 * 1.06, 0, Math.sin(a1) * r1 * 1.06];
+    const eOut0 = [Math.cos(a0) * r0 * 1.13, 0, Math.sin(a0) * r0 * 1.13];
+    const eOut1 = [Math.cos(a1) * r1 * 1.13, 0, Math.sin(a1) * r1 * 1.13];
+    pushTri(posEspumaCentral, eIn0, eIn1, eOut1);
+    pushTri(posEspumaCentral, eIn0, eOut1, eOut0);
+  }
+  const meshCentralTopo = criarMalhaSetores(posTopoCentral, matGramaCentral, 2.5);
+  const meshCentralPenhasco = criarMalhaSetores(posPenhascoCentral, matPedraEscura, 1.8);
+  const geoEspCentral = new THREE.BufferGeometry();
+  geoEspCentral.setAttribute('position', new THREE.Float32BufferAttribute(posEspumaCentral, 3));
+  const espumaCentral = new THREE.Mesh(geoEspCentral, matEspuma);
+  espumaCentral.position.y = -1.14;
+  espumaCentral.userData.naoAgrupar = true;
+  grupo.add(meshCentralTopo, meshCentralPenhasco, espumaCentral);
+
+  // Calçadas da Ilha Central (cruz ligando Prefeitura, Pontes, Dungeon e Arena Sul)
+  const calcadaCentralEW = meshPS1(new THREE.BoxGeometry(74, 0.06, 4.6), matCalcada, 1.5, { castShadow: false });
+  calcadaCentralEW.position.set(0, 0.03, 0);
+  const calcadaCentralNS = meshPS1(new THREE.BoxGeometry(4.2, 0.06, 52), matCalcada, 1.5, { castShadow: false });
+  calcadaCentralNS.position.set(0, 0.03, -1);
+  const pracaArenaSul = meshPS1(new THREE.CylinderGeometry(7.2, 7.6, 0.08, 12), matCalcada, 1.4, { castShadow: false });
+  pracaArenaSul.position.set(0, 0.04, 20);
+  grupo.add(calcadaCentralEW, calcadaCentralNS, pracaArenaSul);
+
+  // =======================================================
+  // 3. ILHAS SOLARIS (-80, 0) E UMBRA (+80, 0) DINÂMICAS EM LEQUE
+  // =======================================================
+  function criarIlhaDinamica(faccao, matTopo) {
+    const lado = faccao === 'umbra' ? 1 : -1;
+    const cx = lado * 80;
+    const N_ANG = 72;
+    const trisTopo = N_ANG * 3;
+    const trisPen = N_ANG * 4;
+    const trisEsp = N_ANG * 2;
+
+    const arrTopo = new Float32Array(trisTopo * 9);
+    const arrPen = new Float32Array(trisPen * 9);
+    const arrEsp = new Float32Array(trisEsp * 9);
+
+    const geoTopo = new THREE.BufferGeometry();
+    const attrTopo = new THREE.BufferAttribute(arrTopo, 3);
+    geoTopo.setAttribute('position', attrTopo);
+
+    const geoPen = new THREE.BufferGeometry();
+    const attrPen = new THREE.BufferAttribute(arrPen, 3);
+    geoPen.setAttribute('position', attrPen);
+
+    const geoEsp = new THREE.BufferGeometry();
+    const attrEsp = new THREE.BufferAttribute(arrEsp, 3);
+    geoEsp.setAttribute('position', attrEsp);
+
+    const meshTopo = new THREE.Mesh(geoTopo, matTopo);
+    meshTopo.receiveShadow = true;
+    meshTopo.castShadow = false;
+    meshTopo.userData.naoAgrupar = true;
+
+    const meshPen = new THREE.Mesh(geoPen, matPedraEscura);
+    meshPen.receiveShadow = true;
+    meshPen.castShadow = false;
+    meshPen.userData.naoAgrupar = true;
+
+    const meshEsp = new THREE.Mesh(geoEsp, matEspuma);
+    meshEsp.position.y = -1.14;
+    meshEsp.userData.naoAgrupar = true;
+
+    grupo.add(meshTopo, meshPen, meshEsp);
+
+    const bx = new Float32Array(N_ANG);
+    const bz = new Float32Array(N_ANG);
+    const dirX = new Float32Array(N_ANG);
+    const dirZ = new Float32Array(N_ANG);
+
+    let raioAplicado = -1;
+
+    function escreverTri(arr, off, ax, ay, az, bxv, byv, bzv, cxv, cyv, czv) {
+      arr[off] = ax; arr[off + 1] = ay; arr[off + 2] = az;
+      arr[off + 3] = bxv; arr[off + 4] = byv; arr[off + 5] = bzv;
+      arr[off + 6] = cxv; arr[off + 7] = cyv; arr[off + 8] = czv;
+      return off + 9;
+    }
+
+    function calcularRaioAngulo(ang, raio, xPivot) {
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const dx0 = xPivot - cx;
+      const disc = Math.max(0, dx0 * dx0 * (ca * ca - 1) + raio * raio);
+      let tMin = -dx0 * ca + Math.sqrt(disc);
+
+      // Interseção com a fronteira em leque |x| >= minAbsXLeque(z)
+      if (lado < 0) {
+        if (ca > 0.0001) {
+          const tLin = (-60 - xPivot) / ca;
+          if (tLin > 0 && Math.abs(tLin * sa) <= 55) tMin = Math.min(tMin, tLin);
+        }
+        const denomPos = ca + 0.22 * sa;
+        if (denomPos > 0.0001) {
+          const tPos = (-60 + 12.1 - xPivot) / denomPos;
+          if (tPos > 0 && tPos * sa >= 55) tMin = Math.min(tMin, tPos);
+        }
+        const denomNeg = ca - 0.22 * sa;
+        if (denomNeg > 0.0001) {
+          const tNeg = (-60 + 12.1 - xPivot) / denomNeg;
+          if (tNeg > 0 && tNeg * sa <= -55) tMin = Math.min(tMin, tNeg);
+        }
+      } else {
+        if (ca < -0.0001) {
+          const tLin = (60 - xPivot) / ca;
+          if (tLin > 0 && Math.abs(tLin * sa) <= 55) tMin = Math.min(tMin, tLin);
+        }
+        const denomPos = ca - 0.22 * sa;
+        if (denomPos < -0.0001) {
+          const tPos = (60 - 12.1 - xPivot) / denomPos;
+          if (tPos > 0 && tPos * sa >= 55) tMin = Math.min(tMin, tPos);
+        }
+        const denomNeg = ca + 0.22 * sa;
+        if (denomNeg < -0.0001) {
+          const tNeg = (60 - 12.1 - xPivot) / denomNeg;
+          if (tNeg > 0 && tNeg * sa <= -55) tMin = Math.min(tMin, tNeg);
+        }
+      }
+
+      const px = xPivot + tMin * ca;
+      const pz = tMin * sa;
+      // Ondulação orgânica sutil apenas na costa externa (longe da borda da ponte)
+      const distCanal = Math.abs(px) - minAbsXLeque(pz);
+      const wobK = Math.min(1, Math.max(0, (distCanal - 4) / 14));
+      const wob = 1 + wobK * (Math.sin(ang * 5 + lado) * 0.02 + Math.cos(ang * 9 - 0.6) * 0.012);
+      const tFinal = tMin * wob;
+      return { px: xPivot + tFinal * ca, pz: tFinal * sa, ca, sa };
+    }
+
+    function atualizar(raio) {
+      if (Math.abs(raio - raioAplicado) < 0.15) return;
+      raioAplicado = raio;
+
+      const xPivot = lado * (80 + raio * 0.18);
+      for (let i = 0; i < N_ANG; i++) {
+        const ang = (i / N_ANG) * Math.PI * 2;
+        const pt = calcularRaioAngulo(ang, raio, xPivot);
+        bx[i] = pt.px;
+        bz[i] = pt.pz;
+        dirX[i] = pt.ca;
+        dirZ[i] = pt.sa;
+      }
+
+      let oT = 0, oP = 0, oE = 0;
+      for (let i = 0; i < N_ANG; i++) {
+        const j = (i + 1) % N_ANG;
+        const bx0 = bx[i], bz0 = bz[i];
+        const bx1 = bx[j], bz1 = bz[j];
+
+        const mx0 = xPivot + (bx0 - xPivot) * 0.62;
+        const mz0 = bz0 * 0.62;
+        const mx1 = xPivot + (bx1 - xPivot) * 0.62;
+        const mz1 = bz1 * 0.62;
+
+        if (lado < 0) {
+          oT = escreverTri(arrTopo, oT, xPivot, 0, 0, mx1, 0, mz1, mx0, 0, mz0);
+          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, mx1, 0, mz1, bx1, 0, bz1);
+          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, bx1, 0, bz1, bx0, 0, bz0);
+        } else {
+          oT = escreverTri(arrTopo, oT, xPivot, 0, 0, mx1, 0, mz1, mx0, 0, mz0);
+          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, mx1, 0, mz1, bx1, 0, bz1);
+          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, bx1, 0, bz1, bx0, 0, bz0);
+        }
+
+        const j0 = Math.sin(i * 2.7) * 0.18;
+        const j1 = Math.sin(j * 2.7) * 0.18;
+        const px0m = bx0 + dirX[i] * 2.4, pz0m = bz0 + dirZ[i] * 2.4;
+        const px1m = bx1 + dirX[j] * 2.4, pz1m = bz1 + dirZ[j] * 2.4;
+        const px0f = bx0 + dirX[i] * 6.0, pz0f = bz0 + dirZ[i] * 6.0;
+        const px1f = bx1 + dirX[j] * 6.0, pz1f = bz1 + dirZ[j] * 6.0;
+
+        oP = escreverTri(arrPen, oP, bx0, 0, bz0, bx1, 0, bz1, px1m, -0.82 + j1, pz1m);
+        oP = escreverTri(arrPen, oP, bx0, 0, bz0, px1m, -0.82 + j1, pz1m, px0m, -0.82 + j0, pz0m);
+        oP = escreverTri(arrPen, oP, px0m, -0.82 + j0, pz0m, px1m, -0.82 + j1, pz1m, px1f, -2.8, pz1f);
+        oP = escreverTri(arrPen, oP, px0m, -0.82 + j0, pz0m, px1f, -2.8, pz1f, px0f, -2.8, pz0f);
+
+        const eIn0x = bx0 + dirX[i] * 2.8, eIn0z = bz0 + dirZ[i] * 2.8;
+        const eIn1x = bx1 + dirX[j] * 2.8, eIn1z = bz1 + dirZ[j] * 2.8;
+        const eOut0x = bx0 + dirX[i] * 6.4, eOut0z = bz0 + dirZ[i] * 6.4;
+        const eOut1x = bx1 + dirX[j] * 6.4, eOut1z = bz1 + dirZ[j] * 6.4;
+
+        oE = escreverTri(arrEsp, oE, eIn0x, 0, eIn0z, eIn1x, 0, eIn1z, eOut1x, 0, eOut1z);
+        oE = escreverTri(arrEsp, oE, eIn0x, 0, eIn0z, eOut1x, 0, eOut1z, eOut0x, 0, eOut0z);
+      }
+
+      // Atualiza UVs proporcionais ao mundo (sem distorção PS1)
+      geoTopo.computeVertexNormals();
+      geoPen.computeVertexNormals();
+      attrTopo.needsUpdate = true;
+      attrPen.needsUpdate = true;
+      attrEsp.needsUpdate = true;
+      geoTopo.computeBoundingSphere();
+      geoPen.computeBoundingSphere();
+      geoEsp.computeBoundingSphere();
+    }
+
+    // Cria UV planar inicial em coordenadas mundo (atualizado por frame apenas quando muda)
+    const uvT = new Float32Array(trisTopo * 3 * 2);
+    const uvP = new Float32Array(trisPen * 3 * 2);
+    geoTopo.setAttribute('uv', new THREE.BufferAttribute(uvT, 2));
+    geoPen.setAttribute('uv', new THREE.BufferAttribute(uvP, 2));
+
+    function atualizarComUV(raio) {
+      if (Math.abs(raio - raioAplicado) < 0.15) return;
+      atualizar(raio);
+      for (let i = 0; i < trisTopo * 3; i++) {
+        uvT[i * 2] = arrTopo[i * 3] / 2.6;
+        uvT[i * 2 + 1] = arrTopo[i * 3 + 2] / 2.6;
+      }
+      for (let i = 0; i < trisPen * 3; i++) {
+        uvP[i * 2] = (arrPen[i * 3] + arrPen[i * 3 + 2]) / 1.8;
+        uvP[i * 2 + 1] = arrPen[i * 3 + 1] / 1.8;
+      }
+      geoTopo.attributes.uv.needsUpdate = true;
+      geoPen.attributes.uv.needsUpdate = true;
+    }
+
+    return { meshTopo, meshPen, meshEsp, atualizar: atualizarComUV, getRaio: () => raioAplicado };
+  }
+
+  const ilhaSolarisMesh = criarIlhaDinamica('solaris', matGramaSol);
+  const ilhaUmbraMesh = criarIlhaDinamica('umbra', matGramaUmb);
+
+  // =======================================================
+  // 4. 2 PONTES COLOSSAIS DE PEDRA + PORTÕES-MURALHA (x = ±48)
+  // =======================================================
+  const blocosMuralha = [];
+  function adicionarBlocoMuralha(x, z, w, h, d, rotY = 0, mat = matPedra) {
+    const m = meshPS1(new THREE.BoxGeometry(w, h, d), mat, 1.05);
+    m.position.set(x, h / 2, z);
+    m.rotation.y = rotY;
+    grupo.add(m);
+    blocosMuralha.push({
+      mesh: m,
+      baseY: h / 2,
+      quedaRotX: (Math.random() - 0.5) * 1.4,
+      quedaRotZ: (Math.random() > 0.5 ? 1 : -1) * (0.6 + Math.random() * 0.8),
+      atraso: Math.random() * 0.45,
+    });
+  }
+
+  function criarPonteColossal(lado) {
+    const xCentro = lado * 48; // abrange [±36 .. ±60]
+    const xPortao = lado * 48;
+    const isSol = lado < 0;
+    const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
+    const matLuz = isSol ? matLanterna : matCristal;
+
+    // Tabuleiro da ponte (24m × 7m)
+    const deck = meshPS1(new THREE.BoxGeometry(24.6, 0.42, PONTE_LARGURA), matCalcada, 1.4, { castShadow: false });
+    deck.position.set(xCentro, -0.06, 0);
+    grupo.add(deck);
+
+    // Parapeitos com ameias nas laterais da ponte
+    for (const sz of [-PONTE_LARGURA / 2 + 0.28, PONTE_LARGURA / 2 - 0.28]) {
+      const mureta = meshPS1(new THREE.BoxGeometry(24.2, 0.85, 0.52), matPedra, 1.0);
+      mureta.position.set(xCentro, 0.52, sz);
+      grupo.add(mureta);
+
+      for (let ax = -10.5; ax <= 10.5; ax += 3.0) {
+        const ameia = meshPS1(new THREE.BoxGeometry(1.1, 0.48, 0.56), matPedraClara, 0.8);
+        ameia.position.set(xCentro + ax, 1.18, sz);
+        grupo.add(ameia);
       }
     }
-    return hMax;
-  }
 
-  const elementosBorda = [];
-  for (let idxM = 0; idxM < MORROS_BORDA.length; idxM++) {
-    const m = MORROS_BORDA[idxM];
-    const segs = 8;
-    const aneis = [0.48, 1.0];
-    const posM = [];
-    const pontoMorro = (ang, fR) => {
-      const wob = 1 + Math.sin(ang * 3 + idxM) * 0.12;
-      const rad = m.r * fR * wob;
-      const k = 0.5 * (1 + Math.cos(Math.PI * Math.min(1, fR)));
-      return [Math.cos(ang) * rad, m.h * k - 0.06, Math.sin(ang) * rad];
-    };
-    const pico = [0, m.h, 0];
-    for (let s = 0; s < segs; s++) {
-      const a0 = (s / segs) * Math.PI * 2;
-      const a1 = ((s + 1) / segs) * Math.PI * 2;
-      const p10 = pontoMorro(a0, aneis[0]), p11 = pontoMorro(a1, aneis[0]);
-      const p20 = pontoMorro(a0, aneis[1]), p21 = pontoMorro(a1, aneis[1]);
-      pushTri(posM, pico, p11, p10);
-      pushTri(posM, p10, p11, p21);
-      pushTri(posM, p10, p21, p20);
-    }
-    const geoM = new THREE.BufferGeometry();
-    geoM.setAttribute('position', new THREE.Float32BufferAttribute(posM, 3));
-    const meshM = meshPS1(geoM, m.x < 0 ? matGramaSol : matGramaUmb, 2.2, { castShadow: true });
-    meshM.position.set(m.x, 0, m.z);
-    grupo.add(meshM);
-    elementosBorda.push({ obj: meshM, bx: m.x, bz: m.z });
-
-    // Pequenos afloramentos de rocha na encosta do morro
-    for (let k = 0; k < 2; k++) {
-      const angR = idxM * 1.9 + k * 2.4;
-      const rx = m.x + Math.cos(angR) * m.r * 0.68;
-      const rz = m.z + Math.sin(angR) * m.r * 0.68;
-      const rocha = meshPS1(new THREE.DodecahedronGeometry(0.65 + (k % 2) * 0.3, 0), matPedra, 0.7);
-      rocha.position.set(rx, alturaRelevo(rx, rz) + 0.15, rz);
-      rocha.scale.set(1.2, 0.7, 1.0);
-      rocha.rotation.y = angR;
-      grupo.add(rocha);
-      elementosBorda.push({ obj: rocha, bx: rx, bz: rz });
-    }
-  }
-
-  // Água animada ao redor da ilha (y = -1.2) + espuma na borda costeira
-  const matAguaMar = matPS1(0x1f82ad, 'ruido', { emissive: 0x0b3c58, emissiveIntensity: 0.48 });
-  const geoAgua = new THREE.PlaneGeometry(2600, 2600, 40, 40);
-  geoAgua.rotateX(-Math.PI / 2);
-  const uvAgua = geoAgua.attributes.uv;
-  for (let i = 0; i < uvAgua.count; i++) {
-    uvAgua.setXY(i, uvAgua.getX(i) * 370, uvAgua.getY(i) * 370);
-  }
-  const planoAgua = new THREE.Mesh(geoAgua, matAguaMar);
-  planoAgua.position.y = -1.2;
-  planoAgua.receiveShadow = true;
-  grupo.add(planoAgua);
-  const posAgua = geoAgua.attributes.position;
-  const baseAguaXZ = new Float32Array(posAgua.count * 2);
-  for (let i = 0; i < posAgua.count; i++) {
-    baseAguaXZ[i * 2] = posAgua.getX(i);
-    baseAguaXZ[i * 2 + 1] = posAgua.getZ(i);
-  }
-
-  const posEspuma = [];
-  for (let i = 0; i < N_ANG_ILHA; i++) {
-    const a0 = (i / N_ANG_ILHA) * Math.PI * 2;
-    const a1 = ((i + 1) / N_ANG_ILHA) * Math.PI * 2;
-    const k0 = Math.min(1, fatorBaia(a0));
-    const k1 = Math.min(1, fatorBaia(a1));
-    const in0 = pontoIlha(a0, 1.055 + k0 * 0.035, 0);
-    const in1 = pontoIlha(a1, 1.055 + k1 * 0.035, 0);
-    const out0 = pontoIlha(a0, 1.125 + k0 * 0.045, 0);
-    const out1 = pontoIlha(a1, 1.125 + k1 * 0.045, 0);
-    pushTri(posEspuma, in0, in1, out1);
-    pushTri(posEspuma, in0, out1, out0);
-  }
-  const geoEspuma = new THREE.BufferGeometry();
-  geoEspuma.setAttribute('position', new THREE.Float32BufferAttribute(posEspuma, 3));
-  const matEspuma = new THREE.MeshBasicMaterial({
-    color: 0xdff6ff,
-    transparent: true,
-    opacity: 0.48,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const espumaAnel = new THREE.Mesh(geoEspuma, matEspuma);
-  espumaAnel.position.y = -1.14;
-  espumaAnel.userData.naoAgrupar = true;
-  grupo.add(espumaAnel);
-
-  // Guarda as posições base de cada malha da ilha pra deformação suave na expansão
-  const malhasTerreno = [meshTopoSol, meshTopoUmb, meshPenhasco, espumaAnel].map((mesh) => {
-    const attr = mesh.geometry.attributes.position;
-    const baseXZ = new Float32Array(attr.count * 2);
-    for (let i = 0; i < attr.count; i++) {
-      baseXZ[i * 2] = attr.getX(i);
-      baseXZ[i * 2 + 1] = attr.getZ(i);
-    }
-    return { mesh, attr, baseXZ };
-  });
-
-  function aplicarExpansaoTerreno(fator) {
-    for (const item of malhasTerreno) {
-      const { mesh, attr, baseXZ } = item;
-      for (let i = 0; i < attr.count; i++) {
-        const [nx, nz] = expandirPontoIlha(baseXZ[i * 2], baseXZ[i * 2 + 1], fator);
-        attr.setX(i, nx);
-        attr.setZ(i, nz);
-      }
-      attr.needsUpdate = true;
-      mesh.geometry.computeBoundingSphere();
-    }
-    for (const b of elementosBorda) {
-      const [nx, nz] = expandirPontoIlha(b.bx, b.bz, fator);
-      b.obj.position.x = nx;
-      b.obj.position.z = nz;
-    }
-  }
-
-  // 2 Píeres / Cais de madeira na baía sul (1 Solaris, 1 Umbra) + trilha de acesso
-  function criarPierPorto(px, isSol) {
-    const pier = new THREE.Group();
-    grupo.add(pier);
-
-    // Trilha ligando a avenida transversal (z = 14.5) até a cabeceira do píer (z = 22.4)
-    const dirX = isSol ? -1 : 1;
-    for (let s = 0; s < 5; s++) {
-      const k = s / 4;
-      const ped = meshPS1(new THREE.BoxGeometry(2.1, 0.05, 2.0), matTerra, 0.9, { castShadow: false });
-      ped.position.set(dirX * (10.5 + k * 2.0), 0.025, 15.2 + k * 6.8);
-      pier.add(ped);
-    }
-
-    // Cabeceira de pedra/madeira na beira da praia + rampa suave até o deck sobre a água
-    const cabeceira = meshPS1(new THREE.BoxGeometry(3.2, 0.35, 2.4), matPedra, 0.8);
-    cabeceira.position.set(px, -0.08, 22.5);
-    pier.add(cabeceira);
-
-    const rampa = meshPS1(new THREE.BoxGeometry(2.6, 0.16, 2.3), matMadeira, 0.55);
-    rampa.position.set(px, -0.26, 24.5);
-    rampa.rotation.x = 0.22;
-    pier.add(rampa);
-
-    // Deck principal avançando sobre a água da baía (z = 25.5 até z = 33.4, y = -0.52)
-    for (let i = 0; i < 8; i++) {
-      const pz = 25.9 + i * 1.02;
-      const prancha = meshPS1(new THREE.BoxGeometry(2.7, 0.14, 0.88), i % 2 === 0 ? matMadeira : matMadeiraEscura, 0.5);
-      prancha.position.set(px, -0.52, pz);
-      pier.add(prancha);
-    }
-    // Longarinas laterais
-    for (const sx of [-1.22, 1.22]) {
-      const viga = meshPS1(new THREE.BoxGeometry(0.16, 0.18, 8.2), matMadeiraEscura, 0.6);
-      viga.position.set(px + sx, -0.64, 29.4);
-      pier.add(viga);
-    }
-    // Estacas fincadas na água + cabeços de amarração
-    for (const pz of [25.8, 28.4, 31.0, 33.3]) {
-      for (const sx of [-1.28, 1.28]) {
-        const estaca = meshPS1(new THREE.CylinderGeometry(0.13, 0.16, 2.75, 6), matMadeiraEscura, 0.45);
-        estaca.position.set(px + sx, -1.25, pz);
-        pier.add(estaca);
+    // Pilares colossais fincados no mar (x = ±40, ±48, ±56)
+    for (const px of [lado * 40, lado * 48, lado * 56]) {
+      for (const sz of [-2.4, 2.4]) {
+        const pilar = meshPS1(new THREE.BoxGeometry(2.6, 3.3, 2.1), matPedraEscura, 1.2);
+        pilar.position.set(px, -1.75, sz);
+        grupo.add(pilar);
       }
     }
-    // Caixote + poste de lanterna na ponta do píer
-    const caixote = meshPS1(new THREE.BoxGeometry(0.68, 0.62, 0.68), matMadeira, 0.4);
-    caixote.position.set(px - 0.72, -0.14, 32.1);
-    caixote.rotation.y = 0.35;
-    pier.add(caixote);
 
-    const posteP = meshPS1(new THREE.CylinderGeometry(0.06, 0.08, 1.9, 5), matMadeiraEscura, 0.45);
-    posteP.position.set(px + 1.08, 0.38, 33.0);
-    const lantP = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.32, 0.24),
-      isSol ? matLanterna : matCristal
-    );
-    lantP.position.set(px + 1.08, 1.32, 33.0);
-    pier.add(posteP, lantP);
-    posLanternas.push({ x: px + 1.08, y: 1.32, z: 33.0 });
+    // Torres permanentes de guarda ladeando o Portão-Muralha em x = ±48
+    for (const sz of [-4.45, 4.45]) {
+      const torre = meshPS1(new THREE.CylinderGeometry(1.35, 1.6, 6.2, 7), matPedraEscura, 1.1);
+      torre.position.set(xPortao, 3.0, sz);
+      const coroa = meshPS1(new THREE.ConeGeometry(1.65, 2.1, 7), matTelh, 1.0);
+      coroa.position.set(xPortao, 7.1, sz);
+      const tochaBase = meshPS1(new THREE.BoxGeometry(0.32, 0.42, 0.32), matFerro, 0.4);
+      tochaBase.position.set(xPortao, 3.5, sz + (sz < 0 ? 1.4 : -1.4));
+      const chamaL = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), matLuz);
+      chamaL.position.set(xPortao, 3.9, sz + (sz < 0 ? 1.4 : -1.4));
+      grupo.add(torre, coroa, tochaBase, chamaL);
+      posLanternas.push({ x: xPortao, y: 3.9, z: sz + (sz < 0 ? 1.4 : -1.4) });
+    }
+
+    // Portão-Muralha destrutível na Guerra atravessando a ponte em x = ±48
+    adicionarBlocoMuralha(xPortao, -2.0, 1.1, 3.8, 2.3, 0, matPedra);
+    adicionarBlocoMuralha(xPortao, 2.0, 1.1, 3.8, 2.3, 0, matPedra);
+    adicionarBlocoMuralha(xPortao, 0.0, 0.72, 3.2, 2.1, 0, matFerro);
+    adicionarBlocoMuralha(xPortao, 0.0, 1.35, 1.6, 6.6, 0, matPedraEscura);
+
+    // Lanternas nas cabeceiras da ponte
+    for (const lx of [lado * 37.5, lado * 58.5]) {
+      for (const lz of [-3.1, 3.1]) {
+        const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.11, 2.4, 5), matFerro, 0.5);
+        poste.position.set(lx, 1.35, lz);
+        const lant = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.30, 0.24), matLuz);
+        lant.position.set(lx, 2.65, lz);
+        grupo.add(poste, lant);
+        posLanternas.push({ x: lx, y: 2.65, z: lz });
+      }
+    }
   }
-  criarPierPorto(-12.5, true);
-  criarPierPorto(12.5, false);
+  criarPonteColossal(-1);
+  criarPonteColossal(1);
 
-  // Avenida central de pedras ligando Oeste <-> Prefeitura <-> Leste
-  const estradaH = meshPS1(new THREE.BoxGeometry(70, 0.06, 3.0), matCalcada, 1.5, { castShadow: false });
-  estradaH.position.set(0, 0.03, 0);
-  grupo.add(estradaH);
+  // =======================================================
+  // 5. PALÁCIO / PREFEITURA MONUMENTAL (0, 0) + ENTRADA DUNGEON (0, -22)
+  // =======================================================
+  const pisoPref = meshPS1(new THREE.CylinderGeometry(5.6, 5.9, 0.22, 12), matCalcada, 1.2, { castShadow: false });
+  pisoPref.position.y = 0.11;
+  grupo.add(pisoPref);
 
-  // Ruas transversais + praça central em cada cidade
-  for (const lado of [-1, 1]) {
-    const estV = meshPS1(new THREE.BoxGeometry(2.4, 0.05, 29), matTerra, 1.5, { castShadow: false });
-    estV.position.set(lado * 10.5, 0.025, 0);
-    grupo.add(estV);
+  const pref = new THREE.Group();
+  grupo.add(pref);
 
-    const praca = meshPS1(new THREE.CylinderGeometry(4.2, 4.4, 0.07, 10), matCalcada, 1.4, { castShadow: false });
-    praca.position.set(lado * 10.5, 0.035, 1.5);
+  const salao = meshPS1(new THREE.CylinderGeometry(3.1, 3.35, 3.4, 8), matPedraClara, 1.1);
+  salao.position.y = 1.9;
+  pref.add(salao);
+
+  const cornija1 = meshPS1(new THREE.CylinderGeometry(3.45, 3.3, 0.35, 8), matPedraEscura, 0.9);
+  cornija1.position.y = 3.7;
+  pref.add(cornija1);
+
+  for (const ang of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
+    const tx = Math.cos(ang) * 2.85;
+    const tz = Math.sin(ang) * 2.85;
+    const tCorpo = meshPS1(new THREE.CylinderGeometry(0.68, 0.78, 5.2, 6), matPedra, 0.85);
+    tCorpo.position.set(tx, 2.7, tz);
+    const tCone = meshPS1(new THREE.ConeGeometry(0.88, 1.65, 6), matPrefBandeira, 0.8);
+    tCone.position.set(tx, 6.1, tz);
+    pref.add(tCorpo, tCone);
+  }
+
+  const torreRelogio = meshPS1(new THREE.CylinderGeometry(1.75, 2.05, 4.4, 8), matPedra, 1.0);
+  torreRelogio.position.y = 5.8;
+  pref.add(torreRelogio);
+
+  const relogioAro = meshPS1(new THREE.CylinderGeometry(0.85, 0.85, 0.18, 10), matPrefDetalhe, 0.5);
+  relogioAro.rotation.x = Math.PI / 2;
+  relogioAro.position.set(0, 6.1, 1.88);
+  const relogioFundo = new THREE.Mesh(new THREE.CircleGeometry(0.68, 10), new THREE.MeshBasicMaterial({ color: 0x161224 }));
+  relogioFundo.position.set(0, 6.1, 1.98);
+  const ponteiro1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.04), matPrefDetalhe);
+  ponteiro1.position.set(0, 6.26, 2.01);
+  const ponteiro2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.04), matPrefDetalhe);
+  ponteiro2.position.set(0.14, 6.1, 2.01);
+  pref.add(relogioAro, relogioFundo, ponteiro1, ponteiro2);
+
+  const prefTelhado = meshPS1(new THREE.ConeGeometry(2.35, 3.4, 8), matPrefBandeira, 1.0);
+  prefTelhado.position.y = 9.7;
+  pref.add(prefTelhado);
+
+  const orbePref = meshPS1(new THREE.OctahedronGeometry(0.52, 0), matPrefDetalhe, 0.45);
+  orbePref.position.y = 11.75;
+  pref.add(orbePref);
+
+  const escada1 = meshPS1(new THREE.BoxGeometry(2.6, 0.28, 1.4), matPedraClara, 0.8);
+  escada1.position.set(0, 0.34, 3.4);
+  const tapeteReal = meshPS1(new THREE.BoxGeometry(1.4, 0.08, 2.1), matPrefBandeira, 0.6);
+  tapeteReal.position.set(0, 0.50, 3.55);
+  const portalPref = meshPS1(new THREE.BoxGeometry(1.5, 2.3, 0.25), matMadeiraEscura, 0.6);
+  portalPref.position.set(0, 1.65, 3.15);
+  const vitral = new THREE.Mesh(new THREE.CircleGeometry(0.55, 8), matVitral);
+  vitral.position.set(0, 3.05, 3.25);
+  pref.add(escada1, tapeteReal, portalPref, vitral);
+
+  registrarMarcador('prefeitura', 'PREFEITURA', new THREE.Vector3(0, 12.6, 0), 'prefeitura');
+
+  const prefeitoNpc = criarPrefeito({ faccao: 'neutro' });
+  prefeitoNpc.root.scale.setScalar(1.0);
+  prefeitoNpc.root.position.set(0, 0.52, 3.85);
+  pref.add(prefeitoNpc.root);
+
+  const hitPrefeito = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 3.0, 2.2),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  hitPrefeito.position.set(0, 1.6, 3.85);
+  hitPrefeito.userData = { tipoClick: 'prefeito' };
+  pref.add(hitPrefeito);
+  alvosClick.push(hitPrefeito);
+
+  registrarMarcador('npc_prefeito', '@prefeito', new THREE.Vector3(0, 3.15, 3.85), 'prefeito');
+
+  const posDungeon = { x: 0, y: 0, z: -22 };
+  const entradaDungeon = criarEntradaDungeon();
+  entradaDungeon.grupo.position.set(posDungeon.x, posDungeon.y, posDungeon.z);
+  entradaDungeon.abrirPortao();
+  grupo.add(entradaDungeon.grupo);
+  alvosClick.push(entradaDungeon.hit);
+  registrarMarcador('dungeon_lich', '⚔ DUNGEON · LICH', new THREE.Vector3(posDungeon.x, 6.4, posDungeon.z), 'dungeon');
+
+  // =======================================================
+  // 6. MARCOS DE CADA ILHA (PRAÇA/FOGUEIRA/FORJA, ESCOLA, FAZENDA, PORTO/FAROL, MINA)
+  // =======================================================
+  const chamas = [];
+  const luzesFogo = [];
+  const pasMoinho = [];
+  const obrasColetivas = {};
+
+  function criarPrazaEForjaIlha(faccao) {
+    const isSol = faccao === 'solaris';
+    const lado = isSol ? -1 : 1;
+    const cx = lado * 80;
+    const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
+    const matLuz = isSol ? matFogo : matCristal;
+
+    // Avenida da ponte (x = ±60) até a Praça Central (x = ±80)
+    const avPonte = meshPS1(new THREE.BoxGeometry(21, 0.06, 4.6), matCalcada, 1.5, { castShadow: false });
+    avPonte.position.set(lado * 70, 0.03, 0);
+    grupo.add(avPonte);
+
+    // Praça Central (±80, 0)
+    const praca = meshPS1(new THREE.CylinderGeometry(6.2, 6.5, 0.08, 12), matCalcada, 1.4, { castShadow: false });
+    praca.position.set(cx, 0.04, 0);
     grupo.add(praca);
 
-    // Poço medieval na praça de cada cidade
+    // Fogueira Central na Praça (±80, 0)
+    const fogPedra = meshPS1(new THREE.CylinderGeometry(0.85, 1.0, 0.28, 8), matPedraEscura, 0.5);
+    fogPedra.position.set(cx, 0.14, 0);
+    const fogChama = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.15, 6), matLuz);
+    fogChama.position.set(cx, 0.80, 0);
+    grupo.add(fogPedra, fogChama);
+    chamas.push(fogChama);
+    fogosEscola.push({ x: cx, y: 0.9, z: 0, sol: isSol });
+
+    const luzPraca = new THREE.PointLight(isSol ? 0xff8828 : 0x44ffd8, 2.2, 18, 1.4);
+    luzPraca.position.set(cx, 2.4, 0);
+    grupo.add(luzPraca);
+    luzesFogo.push(luzPraca);
+
+    // Poço medieval na Praça
     const poco = new THREE.Group();
-    poco.position.set(lado * 13.4, 0, 2.2);
+    poco.position.set(cx - lado * 3.8, 0, 3.2);
     const pBase = meshPS1(new THREE.CylinderGeometry(0.68, 0.76, 0.72, 8), matPedra, 0.5);
     pBase.position.y = 0.36;
     const pAgua = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.05, 8), matAgua);
@@ -429,14 +638,14 @@ export function criarMapaMuralha(opcoes = {}) {
     const pE = meshPS1(new THREE.BoxGeometry(0.10, 1.35, 0.10), matMadeiraEscura, 0.4);
     pE.position.set(-0.56, 1.0, 0);
     const pD = pE.clone(); pD.position.x = 0.56;
-    const pTel = criarTelhadoDuasAguas(1.35, 1.05, 0.55, lado < 0 ? matTelhadoSol : matTelhadoUmb, matMadeira, matMadeiraEscura);
+    const pTel = criarTelhadoDuasAguas(1.35, 1.05, 0.55, matTelh, matMadeira, matMadeiraEscura);
     pTel.position.y = 1.65;
     poco.add(pBase, pAgua, pE, pD, pTel);
     grupo.add(poco);
 
-    // Forja + Bigorna simples PS1 ao lado da praça de cada cidade
-    const fxForja = lado * 12.8;
-    const fzForja = 4.9;
+    // Forja + Bigorna na Praça
+    const fxForja = cx + lado * 3.8;
+    const fzForja = 3.8;
     const forjaG = new THREE.Group();
     forjaG.position.set(fxForja, 0, fzForja);
     const fBase = meshPS1(new THREE.BoxGeometry(1.15, 0.72, 0.95), matPedraEscura, 0.55);
@@ -454,7 +663,7 @@ export function criarMapaMuralha(opcoes = {}) {
     forjaG.add(fBase, fCapuz, fChamine, fBrasa, balde, baldeAgua);
     grupo.add(forjaG);
 
-    const bxBigorna = fxForja - lado * 0.95;
+    const bxBigorna = fxForja - lado * 1.15;
     const bzBigorna = fzForja - 0.55;
     const bigornaG = new THREE.Group();
     bigornaG.position.set(bxBigorna, 0, bzBigorna);
@@ -470,7 +679,7 @@ export function criarMapaMuralha(opcoes = {}) {
     bigornaG.add(bToco, bPe, bTopo, bChifre);
     grupo.add(bigornaG);
 
-    forjas[lado < 0 ? 'solaris' : 'umbra'] = {
+    forjas[faccao] = {
       x: fxForja,
       z: fzForja,
       bigornaX: bxBigorna,
@@ -478,533 +687,56 @@ export function criarMapaMuralha(opcoes = {}) {
       bigornaZ: bzBigorna,
     };
 
-    // Postes de luz medievais ao longo da avenida
-    for (const px of [7.2, 14.5, 21.8]) {
+    // Postes ao longo da avenida principal da ilha
+    for (const px of [65, 72]) {
       const poste = new THREE.Group();
-      poste.position.set(lado * px, 0, 1.85);
+      poste.position.set(lado * px, 0, 2.5);
       const haste = meshPS1(new THREE.CylinderGeometry(0.06, 0.09, 2.5, 5), matFerro, 0.5);
       haste.position.y = 1.25;
       const braco = meshPS1(new THREE.BoxGeometry(0.45, 0.07, 0.07), matFerro, 0.4);
       braco.position.set(0, 2.42, -0.18);
-      const lant = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.28, 0.20), matLanterna);
+      const lant = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.28, 0.20), isSol ? matLanterna : matCristal);
       lant.position.set(0, 2.24, -0.34);
       poste.add(haste, braco, lant);
-      posLanternas.push({ x: lado * px, y: 2.24, z: 1.85 - 0.34 });
+      posLanternas.push({ x: lado * px, y: 2.24, z: 2.5 - 0.34 });
       grupo.add(poste);
     }
+
+    // Mina de Cristal/Ouro dentro da reserva da Praça (nunca sobreposta por casas)
+    const mx = cx + lado * 9.5;
+    const mz = -6.5;
+    const minaG = new THREE.Group();
+    minaG.position.set(mx, 0, mz);
+    const r1 = meshPS1(new THREE.DodecahedronGeometry(0.95, 0), matPedraEscura, 0.7);
+    r1.position.set(0, 0.42, 0);
+    r1.scale.set(1.25, 0.75, 1.1);
+    const r2 = meshPS1(new THREE.DodecahedronGeometry(0.65, 0), matPedra, 0.55);
+    r2.position.set(lado * 0.65, 0.28, -0.45);
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.45, 5), matCristal);
+    c1.position.set(-lado * 0.15, 0.92, 0.10);
+    c1.rotation.set(0.18, 0.4, -lado * 0.22);
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.05, 5), matCristal);
+    c2.position.set(lado * 0.35, 0.74, -0.22);
+    c2.rotation.set(-0.24, 0.1, lado * 0.28);
+    const o1 = meshPS1(new THREE.OctahedronGeometry(0.28, 0), matOuro, 0.35);
+    o1.position.set(-lado * 0.48, 0.52, -0.28);
+    minaG.add(r1, r2, c1, c2, o1);
+    grupo.add(minaG);
+    minas[faccao] = { x: mx, y: 0, z: mz };
   }
 
-  // =======================================================
-  // 2. CÉU 3D REAL (SOL + LUA + ESTRELAS) & ILUMINAÇÃO
-  // =======================================================
-  // Sol 3D: icosaedro PS1 dourado emissivo + halo duplo suave (sem névoa!)
-  const solGrupo = new THREE.Group();
-  const solCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe896, transparent: true, fog: false });
-  const solCore = new THREE.Mesh(new THREE.IcosahedronGeometry(4.2, 1), solCoreMat);
-  const solHaloInMat = new THREE.MeshBasicMaterial({
-    color: 0xffd260,
-    transparent: true,
-    opacity: 0.30,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    fog: false,
-  });
-  const solHaloIn = new THREE.Mesh(new THREE.SphereGeometry(6.6, 10, 8), solHaloInMat);
-  const solHaloOutMat = new THREE.MeshBasicMaterial({
-    color: 0xffa838,
-    transparent: true,
-    opacity: 0.13,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    fog: false,
-  });
-  const solHaloOut = new THREE.Mesh(new THREE.SphereGeometry(9.6, 10, 8), solHaloOutMat);
-  solGrupo.add(solCore, solHaloIn, solHaloOut);
-  solGrupo.scale.setScalar(4.8);
-  grupo.add(solGrupo);
+  criarPrazaEForjaIlha('solaris');
+  criarPrazaEForjaIlha('umbra');
 
-  // Lua 3D: esfera/icosaedro prateado-azulado emissivo + aura suave (sem névoa!)
-  const luaGrupo = new THREE.Group();
-  const luaCoreMat = new THREE.MeshBasicMaterial({ color: 0xdceaff, transparent: true, fog: false });
-  const luaCore = new THREE.Mesh(new THREE.IcosahedronGeometry(3.4, 1), luaCoreMat);
-  const luaAuraInMat = new THREE.MeshBasicMaterial({
-    color: 0x82b2ff,
-    transparent: true,
-    opacity: 0.24,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    fog: false,
-  });
-  const luaAuraIn = new THREE.Mesh(new THREE.SphereGeometry(5.2, 10, 8), luaAuraInMat);
-  const luaAuraOutMat = new THREE.MeshBasicMaterial({
-    color: 0x5c8eff,
-    transparent: true,
-    opacity: 0.10,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    fog: false,
-  });
-  const luaAuraOut = new THREE.Mesh(new THREE.SphereGeometry(7.6, 10, 8), luaAuraOutMat);
-  luaGrupo.add(luaCore, luaAuraIn, luaAuraOut);
-  luaGrupo.scale.setScalar(4.8);
-  luaGrupo.visible = false;
-  grupo.add(luaGrupo);
-
-  // Estrelas 3D: domo de THREE.Points (~260 estrelas pixeladas em 2 camadas com cintilação)
-  function criarTexEstrelaPixel() {
-    const c = document.createElement('canvas');
-    c.width = 8;
-    c.height = 8;
-    const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, 8, 8);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(3, 1, 2, 6);
-    ctx.fillRect(1, 3, 6, 2);
-    ctx.fillRect(2, 2, 4, 4);
-    const tex = new THREE.CanvasTexture(c);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    return tex;
-  }
-  const texEstrelaPixel = criarTexEstrelaPixel();
-  const estrelasGrupo = new THREE.Group();
-  const camadasEstrelas = [];
-  let starSeed = 1337;
-  const sr = () => ((starSeed = (starSeed * 16807) % 2147483647) / 2147483647);
-  const coresEstrelas = [
-    new THREE.Color(0xdce6ff),
-    new THREE.Color(0xaee8ff),
-    new THREE.Color(0xffe8b5),
-  ];
-  for (let camada = 0; camada < 2; camada++) {
-    const qtd = 130;
-    const posE = new Float32Array(qtd * 3);
-    const corE = new Float32Array(qtd * 3);
-    for (let i = 0; i < qtd; i++) {
-      const theta = sr() * Math.PI * 2;
-      const phi = Math.acos(0.08 + sr() * 0.90);
-      const rad = 520 + sr() * 90;
-      posE[i * 3] = Math.sin(phi) * Math.cos(theta) * rad;
-      posE[i * 3 + 1] = Math.cos(phi) * rad;
-      posE[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * rad;
-      const col = coresEstrelas[(i + camada) % coresEstrelas.length];
-      corE[i * 3] = col.r;
-      corE[i * 3 + 1] = col.g;
-      corE[i * 3 + 2] = col.b;
-    }
-    const geoE = new THREE.BufferGeometry();
-    geoE.setAttribute('position', new THREE.BufferAttribute(posE, 3));
-    geoE.setAttribute('color', new THREE.BufferAttribute(corE, 3));
-    const matE = new THREE.PointsMaterial({
-      size: camada === 0 ? 4.0 : 2.8,
-      sizeAttenuation: true,
-      map: texEstrelaPixel,
-      transparent: true,
-      opacity: 0,
-      vertexColors: true,
-      depthWrite: false,
-      fog: false,
-      alphaTest: 0.05,
-    });
-    const pts = new THREE.Points(geoE, matE);
-    estrelasGrupo.add(pts);
-    camadasEstrelas.push({ mat: matE, fase: camada * 1.9, vel: 2.1 + camada * 0.9 });
-  }
-  estrelasGrupo.visible = false;
-  grupo.add(estrelasGrupo);
-
-  const luzSolDia = new THREE.DirectionalLight(0xfff2d8, 2.55);
-  luzSolDia.position.set(22, 34, 18);
-  luzSolDia.castShadow = true;
-  luzSolDia.shadow.mapSize.set(2048, 2048);
-  luzSolDia.shadow.camera.near = 2;
-  luzSolDia.shadow.camera.far = 98;
-  const sCam = 40;
-  luzSolDia.shadow.camera.left = -sCam;
-  luzSolDia.shadow.camera.right = sCam;
-  luzSolDia.shadow.camera.top = sCam;
-  luzSolDia.shadow.camera.bottom = -sCam;
-  luzSolDia.shadow.bias = -0.0007;
-  grupo.add(luzSolDia);
-
-  const luzBounce = new THREE.DirectionalLight(0x88bcff, 0.78);
-  luzBounce.position.set(-20, 14, -18);
-  grupo.add(luzBounce);
-
-  const luzLuaNoite = new THREE.DirectionalLight(0x88a8ff, 0.0);
-  luzLuaNoite.position.set(-16, 26, -16);
-  luzLuaNoite.castShadow = true;
-  luzLuaNoite.shadow.mapSize.set(1024, 1024);
-  luzLuaNoite.shadow.camera.left = -sCam;
-  luzLuaNoite.shadow.camera.right = sCam;
-  luzLuaNoite.shadow.camera.top = sCam;
-  luzLuaNoite.shadow.camera.bottom = -sCam;
-  luzLuaNoite.shadow.bias = -0.001;
-  grupo.add(luzLuaNoite);
-
-  // =======================================================
-  // 3. PALÁCIO / PREFEITURA MONUMENTAL NO CENTRO + MURALHA
-  // =======================================================
-  const alvosClick = [];
-
-  // =======================================================
-  // 2B. OBRAS COLETIVAS / MONUMENTOS JUNTO À ÁGUA (FAROL DO PORTO)
-  // =======================================================
-  const obrasColetivas = {};
-
-  function criarMonumentosObras() {
-    const configs = [
-      { faccao: 'solaris', x: -16.4, z: 20.5, nome: 'Farol Solar do Porto', estilo: 'obra_sol' },
-      { faccao: 'umbra', x: 16.4, z: 20.5, nome: 'Farol Umbral do Porto', estilo: 'obra_umb' },
-    ];
-
-    for (const cfg of configs) {
-      const isSol = cfg.faccao === 'solaris';
-      const root = new THREE.Group();
-      root.position.set(cfg.x, 0, cfg.z);
-      grupo.add(root);
-
-      const visual = new THREE.Group();
-      root.add(visual);
-
-      const hitbox = new THREE.Mesh(
-        new THREE.BoxGeometry(3.8, 6.8, 3.8),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      hitbox.position.y = 3.2;
-      hitbox.userData = { tipoClick: 'obra', faccao: cfg.faccao, x: cfg.x, z: cfg.z, nome: cfg.nome };
-      root.add(hitbox);
-      alvosClick.push(hitbox);
-
-      const marcador = registrarMarcador(
-        `obra_${cfg.faccao}`,
-        '🏗 FAROL · 20/100',
-        new THREE.Vector3(cfg.x, 4.4, cfg.z),
-        cfg.estilo
-      );
-
-      const obra = {
-        ...cfg,
-        root,
-        visual,
-        marcador,
-        estagio: -1,
-        progresso: isSol ? 20 : 15,
-        meta: 100,
-        farolTopo: null,
-        auraTopo: null,
-        animPop: 0,
-      };
-
-      function reconstruirEstagio(estagio) {
-        while (visual.children.length > 0) visual.remove(visual.children[0]);
-        obra.farolTopo = null;
-        obra.auraTopo = null;
-        obra.estagio = estagio;
-
-        const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
-        const matLuz = isSol ? matLanterna : matCristal;
-
-        // Base circular de pedra do canteiro
-        const basePedra = meshPS1(new THREE.CylinderGeometry(1.95, 2.2, 0.45, 8), matPedraEscura, 0.9);
-        basePedra.position.y = 0.22;
-        visual.add(basePedra);
-
-        if (estagio === 0) {
-          // 0–49%: fundação, andaimes de madeira e caixotes
-          const fund = meshPS1(new THREE.CylinderGeometry(1.35, 1.5, 0.75, 8), matPedra, 0.8);
-          fund.position.y = 0.82;
-          visual.add(fund);
-
-          for (const ang of [0.4, 2.0, 3.6, 5.2]) {
-            const px = Math.cos(ang) * 1.65;
-            const pz = Math.sin(ang) * 1.65;
-            const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.09, 2.5, 5), matMadeiraEscura, 0.45);
-            poste.position.set(px, 1.45, pz);
-            visual.add(poste);
-          }
-          const tabua1 = meshPS1(new THREE.BoxGeometry(2.7, 0.12, 0.35), matMadeira, 0.5);
-          tabua1.position.set(0, 1.85, 1.42);
-          const tabua2 = tabua1.clone();
-          tabua2.position.set(0, 1.85, -1.42);
-          const caix1 = meshPS1(new THREE.BoxGeometry(0.72, 0.66, 0.72), matMadeira, 0.4);
-          caix1.position.set(-1.35, 0.76, 1.15);
-          caix1.rotation.y = 0.35;
-          const caix2 = meshPS1(new THREE.BoxGeometry(0.56, 0.52, 0.56), matMadeiraEscura, 0.4);
-          caix2.position.set(1.25, 0.70, 1.05);
-          caix2.rotation.y = -0.4;
-          visual.add(tabua1, tabua2, caix1, caix2);
-        } else if (estagio === 1) {
-          // 50–99%: torre erguida pela metade com andaimes superiores
-          const corpo = meshPS1(new THREE.CylinderGeometry(1.15, 1.45, 3.1, 8), matPedraClara, 0.9);
-          corpo.position.y = 1.98;
-          const faixa = meshPS1(new THREE.CylinderGeometry(1.22, 1.28, 0.4, 8), matTelh, 0.6);
-          faixa.position.y = 2.6;
-          visual.add(corpo, faixa);
-
-          for (const ang of [0.3, 1.9, 3.5, 5.1]) {
-            const px = Math.cos(ang) * 1.55;
-            const pz = Math.sin(ang) * 1.55;
-            const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.09, 4.1, 5), matMadeiraEscura, 0.45);
-            poste.position.set(px, 2.25, pz);
-            visual.add(poste);
-          }
-          const vigaSup = meshPS1(new THREE.BoxGeometry(2.8, 0.14, 0.28), matMadeira, 0.5);
-          vigaSup.position.set(0, 3.65, 1.35);
-          const vigaLat = meshPS1(new THREE.BoxGeometry(0.28, 0.14, 2.8), matMadeira, 0.5);
-          vigaLat.position.set(1.35, 3.2, 0);
-          visual.add(vigaSup, vigaLat);
-        } else {
-          // 100%: Farol Monumento pronto com cristal/lanterna emissiva girando no topo!
-          const corpo = meshPS1(new THREE.CylinderGeometry(1.05, 1.5, 4.4, 8), matPedraClara, 0.9);
-          corpo.position.y = 2.62;
-          const cinta = meshPS1(new THREE.CylinderGeometry(1.24, 1.32, 0.42, 8), matTelh, 0.6);
-          cinta.position.y = 3.2;
-          const sacada = meshPS1(new THREE.CylinderGeometry(1.42, 1.18, 0.36, 8), matPedraEscura, 0.65);
-          sacada.position.y = 4.92;
-          const cupula = meshPS1(new THREE.ConeGeometry(1.35, 1.35, 8), matTelh, 0.75);
-          cupula.position.y = 6.75;
-          const pinaculo = meshPS1(new THREE.OctahedronGeometry(0.28, 0), matOuro, 0.35);
-          pinaculo.position.y = 7.55;
-
-          const porta = meshPS1(new THREE.BoxGeometry(0.68, 1.25, 0.2), matMadeiraEscura, 0.5);
-          porta.position.set(0, 1.05, 1.38);
-
-          const farolTopo = new THREE.Group();
-          farolTopo.position.y = 5.62;
-          const cristal = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 0), matLuz);
-          const anel = meshPS1(new THREE.CylinderGeometry(0.74, 0.74, 0.12, 8), matOuro, 0.4);
-          anel.position.y = -0.35;
-          farolTopo.add(cristal, anel);
-
-          const auraTopo = new THREE.Mesh(
-            new THREE.SphereGeometry(1.05, 8, 6),
-            new THREE.MeshBasicMaterial({
-              color: isSol ? 0xffbe48 : 0x55ffe0,
-              transparent: true,
-              opacity: 0.24,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-            })
-          );
-          auraTopo.position.y = 5.62;
-
-          visual.add(corpo, cinta, sacada, cupula, pinaculo, porta, farolTopo, auraTopo);
-          obra.farolTopo = farolTopo;
-          obra.auraTopo = auraTopo;
-        }
-      }
-
-      obra.reconstruirEstagio = reconstruirEstagio;
-      reconstruirEstagio(0);
-      obrasColetivas[cfg.faccao] = obra;
-    }
-  }
-  criarMonumentosObras();
-
-  function atualizarObra(faccao, progresso, meta = 100) {
-    const obra = obrasColetivas[faccao === 'umbra' ? 'umbra' : 'solaris'];
-    if (!obra) return;
-    const m = Math.max(1, Number(meta) || 100);
-    const p = Math.max(0, Number(progresso) || 0);
-    obra.progresso = p;
-    obra.meta = m;
-
-    const pct = p / m;
-    const novoEstagio = pct >= 1 ? 2 : (pct >= 0.5 ? 1 : 0);
-    if (novoEstagio !== obra.estagio) {
-      obra.reconstruirEstagio(novoEstagio);
-      obra.animPop = 1.0;
-    }
-
-    const pronto = p >= m;
-    obra.marcador.texto = pronto ? '✨ FAROL PRONTO' : `🏗 FAROL · ${Math.min(m, Math.round(p))}/${m}`;
-    obra.marcador.pos.set(obra.x, novoEstagio === 2 ? 8.2 : (novoEstagio === 1 ? 5.2 : 3.4), obra.z);
-  }
-
-  function animarContribuicaoObra(faccao) {
-    const obra = obrasColetivas[faccao === 'umbra' ? 'umbra' : 'solaris'];
-    if (!obra) return;
-    obra.animPop = 1.0;
-    const isSol = obra.faccao === 'solaris';
-    if (vfx) {
-      vfx.construcao({ x: obra.x, z: obra.z });
-      vfx.emitir(38, {
-        x: obra.x,
-        y: obra.estagio === 2 ? 5.2 : 2.1,
-        z: obra.z,
-        esfera: [0.6, 1.8],
-        velY: [2.2, 5.2],
-        vida: [0.55, 1.15],
-        tam: [0.1, 0.2],
-        tamFim: 0.0,
-        cor: isSol ? 0xffd258 : 0x55ffe0,
-        corFim: 0xffffff,
-        intensidade: 2.6,
-        gravidade: 5.5,
-      });
-    }
-  }
-
-  const pisoPref = meshPS1(new THREE.CylinderGeometry(5.6, 5.9, 0.22, 12), matCalcada, 1.2, { castShadow: false });
-  pisoPref.position.y = 0.11;
-  grupo.add(pisoPref);
-
-  const pref = new THREE.Group();
-  grupo.add(pref);
-
-  // Salão principal octogonal com molduras e vitral
-  const salao = meshPS1(new THREE.CylinderGeometry(3.1, 3.35, 3.4, 8), matPedraClara, 1.1);
-  salao.position.y = 1.9;
-  pref.add(salao);
-
-  const cornija1 = meshPS1(new THREE.CylinderGeometry(3.45, 3.3, 0.35, 8), matPedraEscura, 0.9);
-  cornija1.position.y = 3.7;
-  pref.add(cornija1);
-
-  // 4 Torrezinhas góticas nos cantos do Palácio da Prefeitura
-  for (const ang of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
-    const tx = Math.cos(ang) * 2.85;
-    const tz = Math.sin(ang) * 2.85;
-    const tCorpo = meshPS1(new THREE.CylinderGeometry(0.68, 0.78, 5.2, 6), matPedra, 0.85);
-    tCorpo.position.set(tx, 2.7, tz);
-    const tCone = meshPS1(new THREE.ConeGeometry(0.88, 1.65, 6), matPrefBandeira, 0.8);
-    tCone.position.set(tx, 6.1, tz);
-    pref.add(tCorpo, tCone);
-  }
-
-  // Torre Central do Relógio
-  const torreRelogio = meshPS1(new THREE.CylinderGeometry(1.75, 2.05, 4.4, 8), matPedra, 1.0);
-  torreRelogio.position.y = 5.8;
-  pref.add(torreRelogio);
-
-  // Relógio Dourado gigante na frente da torre!
-  const relogioAro = meshPS1(new THREE.CylinderGeometry(0.85, 0.85, 0.18, 10), matPrefDetalhe, 0.5);
-  relogioAro.rotation.x = Math.PI / 2;
-  relogioAro.position.set(0, 6.1, 1.88);
-  const relogioFundo = new THREE.Mesh(new THREE.CircleGeometry(0.68, 10), new THREE.MeshBasicMaterial({ color: 0x161224 }));
-  relogioFundo.position.set(0, 6.1, 1.98);
-  const ponteiro1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.04), matPrefDetalhe);
-  ponteiro1.position.set(0, 6.26, 2.01);
-  const ponteiro2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.04), matPrefDetalhe);
-  ponteiro2.position.set(0.14, 6.1, 2.01);
-  pref.add(relogioAro, relogioFundo, ponteiro1, ponteiro2);
-
-  // Telhado agudo monumental + Orbe Real girando
-  const prefTelhado = meshPS1(new THREE.ConeGeometry(2.35, 3.4, 8), matPrefBandeira, 1.0);
-  prefTelhado.position.y = 9.7;
-  pref.add(prefTelhado);
-
-  const orbePref = meshPS1(new THREE.OctahedronGeometry(0.52, 0), matPrefDetalhe, 0.45);
-  orbePref.position.y = 11.75;
-  pref.add(orbePref);
-
-  // Escadaria Real + Arco de Entrada com Vitral
-  const escada1 = meshPS1(new THREE.BoxGeometry(2.6, 0.28, 1.4), matPedraClara, 0.8);
-  escada1.position.set(0, 0.34, 3.4);
-  const tapeteReal = meshPS1(new THREE.BoxGeometry(1.4, 0.08, 2.1), matPrefBandeira, 0.6);
-  tapeteReal.position.set(0, 0.50, 3.55);
-  const portalPref = meshPS1(new THREE.BoxGeometry(1.5, 2.3, 0.25), matMadeiraEscura, 0.6);
-  portalPref.position.set(0, 1.65, 3.15);
-  const vitral = new THREE.Mesh(new THREE.CircleGeometry(0.55, 8), matVitral);
-  vitral.position.set(0, 3.05, 3.25);
-  pref.add(escada1, tapeteReal, portalPref, vitral);
-
-  registrarMarcador('prefeitura', 'PREFEITURA', new THREE.Vector3(0, 12.6, 0), 'prefeitura');
-
-  // Personagem Oficial do PREFEITO DA MURALHA clicável na escadaria!
-  const prefeitoNpc = criarPrefeito({ faccao: 'neutro' });
-  prefeitoNpc.root.scale.setScalar(1.0);
-  prefeitoNpc.root.position.set(0, 0.52, 3.85);
-  pref.add(prefeitoNpc.root);
-
-  const hitPrefeito = new THREE.Mesh(
-    new THREE.BoxGeometry(2.0, 2.8, 2.0),
-    new THREE.MeshBasicMaterial({ visible: false })
-  );
-  hitPrefeito.position.set(0, 1.6, 3.85);
-  hitPrefeito.userData = { tipoClick: 'prefeito' };
-  pref.add(hitPrefeito);
-  alvosClick.push(hitPrefeito);
-
-  registrarMarcador('npc_prefeito', '@prefeito', new THREE.Vector3(0, 3.15, 3.85), 'prefeito');
-
-  // Muralha Circular + Muralha Divisória de ponta a ponta (destrutíveis na Guerra!)
-  const blocosMuralha = [];
-  function adicionarBlocoMuralha(x, z, w, h, d, rotY = 0, mat = matPedra) {
-    const m = meshPS1(new THREE.BoxGeometry(w, h, d), mat, 1.05);
-    m.position.set(x, h / 2, z);
-    m.rotation.y = rotY;
-    grupo.add(m);
-    blocosMuralha.push({
-      mesh: m,
-      baseY: h / 2,
-      quedaRotX: (Math.random() - 0.5) * 1.4,
-      quedaRotZ: (Math.random() > 0.5 ? 1 : -1) * (0.6 + Math.random() * 0.8),
-      atraso: Math.random() * 0.45,
-    });
-  }
-
-  const segAnel = 12, raioAnel = 5.65;
-  for (let i = 0; i < segAnel; i++) {
-    // Deixa a abertura frontal livre pra ver o Prefeito e a escadaria!
-    if (i === 2 || i === 3) continue;
-    const a1 = (i / segAnel) * Math.PI * 2;
-    const a2 = ((i + 1) / segAnel) * Math.PI * 2;
-    const am = (a1 + a2) / 2;
-    const comp = 2 * raioAnel * Math.sin(Math.PI / segAnel) + 0.24;
-    const isPortao = i === 0 || i === 5 || i === 6 || i === 11;
-    adicionarBlocoMuralha(Math.cos(am) * raioAnel, Math.sin(am) * raioAnel, comp, isPortao ? 2.4 : 2.9, 0.85, -am + Math.PI / 2, isPortao ? matFerro : matPedra);
-  }
-
-  for (const dir of [-1, 1]) {
-    for (let s = 0; s < 16; s++) {
-      if (dir === -1 && s >= 7 && s <= 9) continue; // Vão na borda norte da Muralha pra Entrada da Dungeon
-      const z = dir * (6.8 + s * 2.45);
-      adicionarBlocoMuralha(0, z, 1.25, 2.9, 2.5, 0, s % 2 === 0 ? matPedra : matPedraEscura);
-    }
-    for (const tz of [19.0, 33.5]) {
-      const tMarco = meshPS1(new THREE.CylinderGeometry(1.1, 1.25, 4.4, 7), matPedraEscura, 1.0);
-      tMarco.position.set(0, 2.2, dir * tz);
-      grupo.add(tMarco);
-      const cMarco = meshPS1(new THREE.ConeGeometry(1.3, 1.4, 7), matPrefBandeira, 0.9);
-      cMarco.position.set(0, 5.1, dir * tz);
-      grupo.add(cMarco);
-    }
-  }
-
-  // =======================================================
-  // 3b. ENTRADA DA DUNGEON (BORDA CENTRAL/NORTE DA MURALHA)
-  // =======================================================
-  const posDungeon = { x: 0, y: 0, z: -25.8 };
-  const entradaDungeon = criarEntradaDungeon();
-  entradaDungeon.grupo.position.set(posDungeon.x, posDungeon.y, posDungeon.z);
-  entradaDungeon.abrirPortao();
-  grupo.add(entradaDungeon.grupo);
-  alvosClick.push(entradaDungeon.hit);
-  registrarMarcador('dungeon_lich', '⚔ DUNGEON · LICH', new THREE.Vector3(posDungeon.x, 6.4, posDungeon.z), 'dungeon');
-
-  const poeiras = [];
-  for (let i = 0; i < 18; i++) {
-    const p = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.36, 0),
-      new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x9c8f82 : 0xffaa44 })
-    );
-    p.visible = false;
-    grupo.add(p);
-    poeiras.push({ mesh: p, fase: i * 0.65 });
-  }
-
-  // =======================================================
-  // 4. ESCOLAS / CENTROS DE TREINO (COM TELHADO 2 ÁGUAS LIMPO!)
-  // =======================================================
-  const chamas = [];
-  const luzesFogo = [];
-
+  // Escolas (±76, -15)
   function criarEscolaETreino(cx, cz, isSol) {
     const esc = new THREE.Group();
     esc.position.set(cx, 0, cz);
     grupo.add(esc);
+
+    const patio = meshPS1(new THREE.CylinderGeometry(5.6, 5.9, 0.06, 10), matTerra, 1.3, { castShadow: false });
+    patio.position.set(0, 0.03, 0);
+    esc.add(patio);
 
     const base = meshPS1(new THREE.BoxGeometry(4.4, 2.4, 3.2), matPedraClara, 0.95);
     base.position.set(0, 1.2, -2.0);
@@ -1069,408 +801,10 @@ export function criarMapaMuralha(opcoes = {}) {
     esc.add(hitEsc);
     alvosClick.push(hitEsc);
   }
+  criarEscolaETreino(-76, -15, true);
+  criarEscolaETreino(76, -15, false);
 
-  criarEscolaETreino(-10.5, 0, true);
-  criarEscolaETreino(10.5, 0, false);
-
-  // =======================================================
-  // 5. CASAS ENXAIMEL PERFEITAS (TELHADO 2 ÁGUAS + VARANDA!) + VAGUINHAS
-  // =======================================================
-  const lotes = [];
-
-  function construirMeshCasa(matTelhado, nivelCasa = 1) {
-    const c = new THREE.Group();
-    if (nivelCasa === 1) {
-      // NV. 1: CABANA ENXAIMEL COM TELHADO 2 ÁGUAS LIMPO, VARANDA E BARRIL!
-      const base = meshPS1(new THREE.BoxGeometry(2.65, 0.46, 2.35), matPedraEscura, 0.8);
-      base.position.y = 0.23;
-      c.add(base);
-
-      const corpo = meshPS1(new THREE.BoxGeometry(2.48, 1.56, 2.16), matReboco, 0.85);
-      corpo.position.y = 1.24;
-      c.add(corpo);
-
-      // Vigas enxaimel nos 4 cantos e travessa horizontal
-      for (const vx of [-1.22, 1.22]) {
-        for (const vz of [-1.06, 1.06]) {
-          const viga = meshPS1(new THREE.BoxGeometry(0.15, 1.60, 0.15), matMadeiraEscura, 0.55);
-          viga.position.set(vx, 1.24, vz);
-          c.add(viga);
-        }
-      }
-      const cintaF = meshPS1(new THREE.BoxGeometry(2.54, 0.13, 0.13), matMadeiraEscura, 0.55);
-      cintaF.position.set(0, 1.98, 1.06);
-      const cintaT = cintaF.clone(); cintaT.position.z = -1.06;
-      c.add(cintaF, cintaT);
-
-      // Telhado 2 águas perfeito (frontão fechado + cumeeira!)
-      const telh = criarTelhadoDuasAguas(2.56, 2.24, 1.28, matTelhado, matReboco, matMadeiraEscura);
-      telh.position.y = 2.02;
-      c.add(telh);
-
-      // Chaminé de pedra
-      const cham = meshPS1(new THREE.BoxGeometry(0.42, 1.25, 0.42), matPedra, 0.6);
-      cham.position.set(0.75, 2.95, -0.45);
-      c.add(cham);
-
-      // Varandinha de entrada (degrau + 2 pilares + toldo + porta + lanterna)
-      const degrau = meshPS1(new THREE.BoxGeometry(1.15, 0.22, 0.65), matPedra, 0.6);
-      degrau.position.set(-0.34, 0.11, 1.38);
-      const batente = meshPS1(new THREE.BoxGeometry(0.78, 1.50, 0.14), matMadeiraEscura, 0.5);
-      batente.position.set(-0.34, 0.98, 1.08);
-      const porta = meshPS1(new THREE.BoxGeometry(0.64, 1.40, 0.16), matMadeira, 0.5);
-      porta.position.set(-0.34, 0.96, 1.10);
-      const toldo = meshPS1(new THREE.BoxGeometry(1.18, 0.10, 0.68), matMadeiraEscura, 0.5);
-      toldo.position.set(-0.34, 1.78, 1.36);
-      toldo.rotation.x = 0.22;
-      for (const px of [-0.84, 0.16]) {
-        const pil = meshPS1(new THREE.BoxGeometry(0.10, 1.55, 0.10), matMadeiraEscura, 0.45);
-        pil.position.set(px, 0.98, 1.62);
-        c.add(pil);
-      }
-      const lant = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.22, 0.15), matLanterna);
-      lant.position.set(0.16, 1.52, 1.62);
-      c.add(degrau, batente, porta, toldo, lant);
-
-      // Janelas com moldura e floreira
-      const moldJ = meshPS1(new THREE.BoxGeometry(0.60, 0.60, 0.10), matMadeiraEscura, 0.45);
-      moldJ.position.set(0.66, 1.36, 1.08);
-      const vidJ = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.12), matJanela);
-      vidJ.position.set(0.66, 1.36, 1.09);
-      const barril = meshPS1(new THREE.CylinderGeometry(0.22, 0.20, 0.48, 7), matMadeira, 0.4);
-      barril.position.set(0.95, 0.46, 1.35);
-      c.add(moldJ, vidJ, barril);
-    } else if (nivelCasa === 2) {
-      // NV. 2: SOBRADO MEDIEVAL DE PEDRA + ENXAIMEL SALIENTE!
-      const terreo = meshPS1(new THREE.BoxGeometry(2.68, 1.65, 2.38), matPedra, 0.85);
-      terreo.position.y = 0.82;
-      const sobrado = meshPS1(new THREE.BoxGeometry(2.96, 1.42, 2.62), matReboco, 0.85);
-      sobrado.position.y = 2.35;
-      const telh = criarTelhadoDuasAguas(3.04, 2.70, 1.45, matTelhado, matReboco, matMadeiraEscura);
-      telh.position.y = 3.06;
-      const cham = meshPS1(new THREE.BoxGeometry(0.48, 1.6, 0.48), matPedraEscura, 0.6);
-      cham.position.set(0.95, 3.9, -0.45);
-      const porta = meshPS1(new THREE.BoxGeometry(0.76, 1.48, 0.14), matMadeiraEscura, 0.5);
-      porta.position.set(0, 0.74, 1.20);
-      const j1 = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.50, 0.12), matJanela);
-      j1.position.set(-0.78, 2.35, 1.32);
-      const j2 = j1.clone(); j2.position.x = 0.78;
-      const j3 = j1.clone(); j3.position.set(0, 2.35, 1.32);
-      c.add(terreo, sobrado, telh, cham, porta, j1, j2, j3);
-    } else {
-      // NV. 3: FORTALEZA / MINI-TORRE NOBRE
-      const base = meshPS1(new THREE.BoxGeometry(2.8, 1.85, 2.6), matPedraEscura, 0.9);
-      base.position.y = 0.92;
-      const torre = meshPS1(new THREE.CylinderGeometry(1.14, 1.35, 2.8, 7), matPedraClara, 0.85);
-      torre.position.y = 3.1;
-      const cone = meshPS1(new THREE.ConeGeometry(1.52, 1.95, 7), matTelhado, 0.85);
-      cone.position.y = 5.42;
-      const ponta = meshPS1(new THREE.OctahedronGeometry(0.36, 0), matOuro, 0.4);
-      ponta.position.y = 6.65;
-      const porta = meshPS1(new THREE.BoxGeometry(0.78, 1.50, 0.14), matFerro, 0.5);
-      porta.position.set(0, 0.75, 1.31);
-      const j1 = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.58, 0.12), matJanela);
-      j1.position.set(0, 3.25, 1.18);
-      c.add(base, torre, cone, ponta, porta, j1);
-    }
-    return c;
-  }
-
-  // VAGUINHA LIVRE mais limpa e charmosa (pedras de fundação nos cantos + postes + lanterninha)
-  function criarVaguinhaVisual() {
-    const v = new THREE.Group();
-    const solo = meshPS1(new THREE.BoxGeometry(2.95, 0.08, 2.65), matVagaChao, 0.85, { castShadow: false });
-    solo.position.y = 0.04;
-    v.add(solo);
-
-    // Moldura baixa de pedras + 4 estacas de madeira com lanterninha na frente
-    for (const sx of [-1.36, 1.36]) {
-      for (const sz of [-1.22, 1.22]) {
-        const pedraC = meshPS1(new THREE.BoxGeometry(0.34, 0.24, 0.34), matPedra, 0.45);
-        pedraC.position.set(sx, 0.12, sz);
-        const est = meshPS1(new THREE.CylinderGeometry(0.06, 0.07, 0.72, 5), matMadeiraEscura, 0.4);
-        est.position.set(sx, 0.44, sz);
-        v.add(pedraC, est);
-      }
-    }
-    const tabuaF = meshPS1(new THREE.BoxGeometry(2.74, 0.08, 0.06), matMadeira, 0.45);
-    tabuaF.position.set(0, 0.52, 1.22);
-    const tabuaT = tabuaF.clone(); tabuaT.position.z = -1.22;
-    const tabuaE = meshPS1(new THREE.BoxGeometry(0.06, 0.08, 2.46), matMadeira, 0.45);
-    tabuaE.position.set(-1.36, 0.52, 0);
-    const tabuaD = tabuaE.clone(); tabuaD.position.x = 1.36;
-    v.add(tabuaF, tabuaT, tabuaE, tabuaD);
-    return v;
-  }
-
-  const coordsLotes = [];
-  const xCols = [7.4, 15.6, 20.0, 24.4];
-  const zRows = [-12.2, -7.9, -3.6, 4.4, 8.7, 13.0];
-  for (const z of zRows) for (const x of xCols) coordsLotes.push([x, z]);
-
-  const beaconGrupo = new THREE.Group();
-  beaconGrupo.visible = false;
-  const beaconMat = new THREE.MeshBasicMaterial({
-    color: 0xffd258,
-    transparent: true,
-    opacity: 0.26,
-    side: THREE.DoubleSide,
-  });
-  const beaconFeixe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 10.5, 8, 1, true), beaconMat);
-  beaconFeixe.position.y = 5.25;
-  beaconGrupo.add(beaconFeixe);
-  grupo.add(beaconGrupo);
-
-  // Segundo feixe vertical brilhante + anel pulsante no chão exclusivo do Tutorial
-  const tutorialBeacon = new THREE.Group();
-  tutorialBeacon.visible = false;
-  const tutFeixeMat = new THREE.MeshBasicMaterial({
-    color: 0xffd258,
-    transparent: true,
-    opacity: 0.36,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const tutFeixe = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.72, 14.0, 10, 1, true), tutFeixeMat);
-  tutFeixe.position.y = 7.0;
-  const tutAnelMat = new THREE.MeshBasicMaterial({
-    color: 0xffd258,
-    transparent: true,
-    opacity: 0.78,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const tutAnel = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.45, 24), tutAnelMat);
-  tutAnel.rotation.x = -Math.PI / 2;
-  tutAnel.position.y = 0.09;
-  tutorialBeacon.add(tutFeixe, tutAnel);
-  grupo.add(tutorialBeacon);
-
-  function setBeaconTutorial(x, z, corHex = 0xffd258) {
-    if (x === null || x === undefined || x === false) {
-      tutorialBeacon.visible = false;
-      return;
-    }
-    tutorialBeacon.visible = true;
-    tutorialBeacon.position.set(x, 0, z);
-    tutFeixeMat.color.setHex(corHex);
-    tutAnelMat.color.setHex(corHex);
-  }
-
-  const marcadorJogador = registrarMarcador('jogador', '@yngxan', new THREE.Vector3(0, 5, 0), 'jogador');
-  marcadorJogador.ativo = false;
-
-  const MAX_BAIRROS = 99;
-  let bairroAtual = 1;
-  let populacaoSimulada = 0;
-  let jogadorInfo = null; // { arroba, faccao, loteLocal, bairro, nivelCasa }
-  let loteJogadorAtual = null;
-
-  function normalizarBairroMapa(numBairro) {
-    const n = Math.trunc(Number(numBairro));
-    if (!Number.isFinite(n) || n < 1) return 1;
-    return Math.min(MAX_BAIRROS, n);
-  }
-
-  for (const faccao of ['solaris', 'umbra']) {
-    const isSol = faccao === 'solaris';
-    const lado = isSol ? -1 : 1;
-    const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
-
-    coordsLotes.forEach(([cx, cz], idx) => {
-      const x = lado * cx;
-      const z = cz;
-      const root = new THREE.Group();
-      root.position.set(x, 0, z);
-      grupo.add(root);
-
-      const hitbox = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 3.8, 2.9),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      hitbox.position.y = 1.6;
-      root.add(hitbox);
-
-      // Reino começa zerado: todas as vagas livres (VAGA #) até jogadores ou simulação ocuparem!
-      const ocupadoInicial = false;
-      const donoInicial = null;
-      const nivelInicial = 0;
-
-      const vagaGrupo = criarVaguinhaVisual();
-      root.add(vagaGrupo);
-
-      const casaContainer = new THREE.Group();
-      root.add(casaContainer);
-
-      // Marcador HTML nítido pra cada vaguinha livre!
-      const marcadorVaga = registrarMarcador(
-        `vaga_${faccao}_${idx}`,
-        `VAGA #${idx + 1}`,
-        new THREE.Vector3(x, 1.35, z),
-        'vaga'
-      );
-
-      const loteObj = {
-        id: `${faccao}_${idx}`,
-        faccao,
-        loteLocal: idx,
-        bairro: bairroAtual,
-        numeroGlobal: idx + 1,
-        x,
-        z,
-        ocupado: ocupadoInicial,
-        dono: donoInicial,
-        ehJogador: false,
-        nivelCasa: nivelInicial,
-        animSubir: 0,
-        _nivelVisual: 0,
-        root,
-        vagaGrupo,
-        casaContainer,
-        matTelh,
-        marcadorVaga,
-      };
-
-      function reconstruirVisual(animar = false) {
-        if (loteObj.ocupado) {
-          vagaGrupo.visible = false;
-          marcadorVaga.ativo = false;
-          const nv = loteObj.nivelCasa || 1;
-          if (loteObj._nivelVisual !== nv || casaContainer.children.length === 0 || animar) {
-            while (casaContainer.children.length > 0) casaContainer.remove(casaContainer.children[0]);
-            const m = construirMeshCasa(loteObj.matTelh, nv);
-            m.rotation.y = z > 0 ? Math.PI : 0;
-            casaContainer.add(m);
-            loteObj._nivelVisual = nv;
-          }
-          if (animar) {
-            loteObj.animSubir = 1.0;
-            casaContainer.scale.y = 0.05;
-          } else {
-            loteObj.animSubir = 0;
-            casaContainer.scale.y = 1.0;
-          }
-        } else {
-          while (casaContainer.children.length > 0) casaContainer.remove(casaContainer.children[0]);
-          loteObj._nivelVisual = 0;
-          loteObj.animSubir = 0;
-          vagaGrupo.visible = true;
-          marcadorVaga.texto = `VAGA #${loteObj.numeroGlobal}`;
-          marcadorVaga.ativo = true;
-        }
-      }
-
-      loteObj.reconstruirVisual = reconstruirVisual;
-      reconstruirVisual(false);
-
-      hitbox.userData = { tipoClick: 'lote', lote: loteObj };
-      alvosClick.push(hitbox);
-      lotes.push(loteObj);
-    });
-  }
-
-  function aplicarBairroNosLotes(animarJogador = false, animarSim = false) {
-    const total = coordsLotes.length;
-    const qtdSimPorLado = populacaoSimulada > 0 ? Math.min(total, Math.ceil(populacaoSimulada / 2)) : 0;
-    loteJogadorAtual = null;
-
-    for (const l of lotes) {
-      const idx = l.loteLocal;
-      l.bairro = bairroAtual;
-      l.numeroGlobal = (bairroAtual - 1) * total + idx + 1;
-
-      const ehLoteDoJogador = !!(
-        jogadorInfo
-        && bairroAtual === jogadorInfo.bairro
-        && l.faccao === jogadorInfo.faccao
-        && l.loteLocal === jogadorInfo.loteLocal
-      );
-
-      if (ehLoteDoJogador) {
-        const eraNovo = !l.ocupado || !l.ehJogador || l.nivelCasa !== jogadorInfo.nivelCasa;
-        l.ocupado = true;
-        l.dono = jogadorInfo.arroba;
-        l.ehJogador = true;
-        l.nivelCasa = jogadorInfo.nivelCasa || 1;
-        loteJogadorAtual = l;
-        l.reconstruirVisual(animarJogador && eraNovo);
-      } else {
-        l.ehJogador = false;
-        if (qtdSimPorLado > 0 && idx < qtdSimPorLado) {
-          const eraNovo = !l.ocupado;
-          const semente = bairroAtual * 37 + idx * 13 + (l.faccao === 'solaris' ? 5 : 11);
-          l.ocupado = true;
-          l.dono = nomeSimulado(l.faccao, bairroAtual, idx);
-          l.nivelCasa = semente % 9 === 0 ? 3 : (semente % 4 === 0 ? 2 : 1);
-          l.reconstruirVisual(animarSim && eraNovo);
-        } else {
-          l.ocupado = false;
-          l.dono = null;
-          l.nivelCasa = 0;
-          l.reconstruirVisual(false);
-        }
-      }
-    }
-
-    if (loteJogadorAtual && jogadorInfo) {
-      beaconGrupo.visible = true;
-      beaconGrupo.position.set(loteJogadorAtual.x, 0, loteJogadorAtual.z);
-      beaconMat.color.setHex(jogadorInfo.faccao === 'solaris' ? 0xffc844 : 0x55ffe0);
-
-      marcadorJogador.ativo = true;
-      marcadorJogador.texto = `${jogadorInfo.arroba} · LOTE #${loteJogadorAtual.numeroGlobal}`;
-      marcadorJogador.estilo = jogadorInfo.faccao === 'solaris' ? 'jogador_sol' : 'jogador_umb';
-      const nv = loteJogadorAtual.nivelCasa || 1;
-      marcadorJogador.pos.set(loteJogadorAtual.x, nv === 3 ? 7.4 : (nv === 2 ? 5.2 : 4.2), loteJogadorAtual.z);
-    } else {
-      beaconGrupo.visible = false;
-      marcadorJogador.ativo = false;
-    }
-  }
-
-  function setBairroAtual(numBairro) {
-    bairroAtual = normalizarBairroMapa(numBairro);
-    aplicarBairroNosLotes(false);
-    return bairroAtual;
-  }
-
-  function getBairroAtual() {
-    return bairroAtual;
-  }
-
-  function focarJogador(arroba, faccao, loteLocal, nivelCasa = 1, animar = true, bairro = jogadorInfo?.bairro ?? 1) {
-    const total = coordsLotes.length;
-    const idxNorm = ((Math.trunc(Number(loteLocal) || 0) % total) + total) % total;
-    const bairroNorm = normalizarBairroMapa(bairro);
-    jogadorInfo = {
-      arroba,
-      faccao,
-      loteLocal: idxNorm,
-      bairro: bairroNorm,
-      nivelCasa: nivelCasa || 1,
-    };
-
-    aplicarBairroNosLotes(animar);
-
-    if (loteJogadorAtual) {
-      return { x: loteJogadorAtual.x, z: loteJogadorAtual.z, lote: loteJogadorAtual };
-    }
-
-    const lado = faccao === 'solaris' ? -1 : 1;
-    const [cx, cz] = coordsLotes[idxNorm] || [15.6, -3.6];
-    return { x: lado * cx, z: cz, lote: null };
-  }
-
-  function selecionarPorRay(raycaster) {
-    const hits = raycaster.intersectObjects(alvosClick, false);
-    if (hits.length > 0) return { ...hits[0].object.userData, ponto: hits[0].point.clone() };
-    return null;
-  }
-
-  // =======================================================
-  // 6. FAZENDAS + PEDRAS, ARBUSTOS E MATA AO LONGE
-  // =======================================================
-  const pasMoinho = [];
+  // Fazendas + Moinhos (±86, +16)
   function criarFazenda(fx, fz, lado) {
     const fzG = new THREE.Group();
     fzG.position.set(fx, 0, fz);
@@ -1517,72 +851,264 @@ export function criarMapaMuralha(opcoes = {}) {
     fzG.add(hitFaz);
     alvosClick.push(hitFaz);
   }
+  criarFazenda(-86, 16, -1);
+  criarFazenda(86, 16, 1);
 
-  criarFazenda(-31.0, 0.6, -1);
-  criarFazenda(31.0, 0.6, 1);
+  // Píer/Porto + Farol (Obra Coletiva) em (±84, +28)
+  function criarPortoEFarol(faccao) {
+    const isSol = faccao === 'solaris';
+    const lado = isSol ? -1 : 1;
+    const pxPorto = lado * 84;
+    const pzPorto = 28;
+    const farolX = pxPorto - lado * 2.2;
+    const farolZ = pzPorto - 2.0;
 
-  // Afloramento de Cristal/Mina por lado nas bordas
-  for (const lado of [-1, 1]) {
-    const mx = lado * 29.5;
-    const mz = 10.5;
-    const my = alturaRelevo(mx, mz);
-    const minaG = new THREE.Group();
-    minaG.position.set(mx, my, mz);
-    const r1 = meshPS1(new THREE.DodecahedronGeometry(0.95, 0), matPedraEscura, 0.7);
-    r1.position.set(0, 0.42, 0);
-    r1.scale.set(1.25, 0.75, 1.1);
-    const r2 = meshPS1(new THREE.DodecahedronGeometry(0.65, 0), matPedra, 0.55);
-    r2.position.set(lado * 0.65, 0.28, -0.45);
-    const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.45, 5), matCristal);
-    c1.position.set(-lado * 0.15, 0.92, 0.10);
-    c1.rotation.set(0.18, 0.4, -lado * 0.22);
-    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.05, 5), matCristal);
-    c2.position.set(lado * 0.35, 0.74, -0.22);
-    c2.rotation.set(-0.24, 0.1, lado * 0.28);
-    const o1 = meshPS1(new THREE.OctahedronGeometry(0.28, 0), matOuro, 0.35);
-    o1.position.set(-lado * 0.48, 0.52, -0.28);
-    minaG.add(r1, r2, c1, c2, o1);
-    grupo.add(minaG);
-    minas[lado < 0 ? 'solaris' : 'umbra'] = { x: mx, y: my, z: mz };
+    // Cais de pedra + bacia do porto + píer de madeira dentro da reserva r=13.5
+    const pier = new THREE.Group();
+    pier.position.set(pxPorto, 0, pzPorto);
+    grupo.add(pier);
+
+    const cais = meshPS1(new THREE.BoxGeometry(9.6, 0.24, 5.8), matCalcada, 1.3, { castShadow: false });
+    cais.position.set(0, 0.12, -1.8);
+    pier.add(cais);
+
+    const espelhoAgua = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.08, 6.4), matAgua);
+    espelhoAgua.position.set(lado * 0.4, 0.04, 3.2);
+    pier.add(espelhoAgua);
+
+    const bordaPedra = meshPS1(new THREE.BoxGeometry(7.8, 0.36, 0.6), matPedraEscura, 0.9);
+    bordaPedra.position.set(lado * 0.4, 0.18, 6.4);
+    pier.add(bordaPedra);
+
+    for (let i = 0; i < 6; i++) {
+      const pz = 0.6 + i * 0.95;
+      const prancha = meshPS1(new THREE.BoxGeometry(2.6, 0.14, 0.82), i % 2 === 0 ? matMadeira : matMadeiraEscura, 0.5);
+      prancha.position.set(lado * 1.4, 0.22, pz);
+      pier.add(prancha);
+    }
+
+    for (const pz of [1.0, 3.2, 5.2]) {
+      for (const sx of [-1.2, 1.2]) {
+        const estaca = meshPS1(new THREE.CylinderGeometry(0.11, 0.14, 0.95, 6), matMadeiraEscura, 0.45);
+        estaca.position.set(lado * 1.4 + sx, 0.28, pz);
+        pier.add(estaca);
+      }
+    }
+
+    const caixote = meshPS1(new THREE.BoxGeometry(0.68, 0.62, 0.68), matMadeira, 0.4);
+    caixote.position.set(lado * 0.7, 0.56, 4.6);
+    caixote.rotation.y = 0.35;
+    const posteP = meshPS1(new THREE.CylinderGeometry(0.06, 0.08, 1.9, 5), matMadeiraEscura, 0.45);
+    posteP.position.set(lado * 2.4, 1.15, 5.2);
+    const lantP = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.24), isSol ? matLanterna : matCristal);
+    lantP.position.set(lado * 2.4, 2.1, 5.2);
+    pier.add(caixote, posteP, lantP);
+    posLanternas.push({ x: pxPorto + lado * 2.4, y: 2.1, z: pzPorto + 5.2 });
+
+    // Monumento do Farol (Obra Coletiva)
+    const root = new THREE.Group();
+    root.position.set(farolX, 0, farolZ);
+    grupo.add(root);
+
+    const visual = new THREE.Group();
+    root.add(visual);
+
+    const hitbox = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 6.8, 3.8),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitbox.position.y = 3.2;
+    hitbox.userData = {
+      tipoClick: 'obra',
+      faccao,
+      x: farolX,
+      z: farolZ,
+      nome: isSol ? 'Farol Solar do Porto' : 'Farol Umbral do Porto',
+    };
+    root.add(hitbox);
+    alvosClick.push(hitbox);
+
+    const marcador = registrarMarcador(
+      `obra_${faccao}`,
+      '🏗 FAROL · 20/100',
+      new THREE.Vector3(farolX, 4.4, farolZ),
+      isSol ? 'obra_sol' : 'obra_umb'
+    );
+
+    const obra = {
+      faccao,
+      x: farolX,
+      z: farolZ,
+      nome: hitbox.userData.nome,
+      root,
+      visual,
+      marcador,
+      estagio: -1,
+      progresso: isSol ? 20 : 15,
+      meta: 100,
+      farolTopo: null,
+      auraTopo: null,
+      animPop: 0,
+    };
+
+    function reconstruirEstagio(estagio) {
+      while (visual.children.length > 0) visual.remove(visual.children[0]);
+      obra.farolTopo = null;
+      obra.auraTopo = null;
+      obra.estagio = estagio;
+
+      const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
+      const matLuz = isSol ? matLanterna : matCristal;
+
+      const basePedra = meshPS1(new THREE.CylinderGeometry(1.95, 2.2, 0.45, 8), matPedraEscura, 0.9);
+      basePedra.position.y = 0.22;
+      visual.add(basePedra);
+
+      if (estagio === 0) {
+        const fund = meshPS1(new THREE.CylinderGeometry(1.35, 1.5, 0.75, 8), matPedra, 0.8);
+        fund.position.y = 0.82;
+        visual.add(fund);
+        for (const ang of [0.4, 2.0, 3.6, 5.2]) {
+          const px = Math.cos(ang) * 1.65;
+          const pz = Math.sin(ang) * 1.65;
+          const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.09, 2.5, 5), matMadeiraEscura, 0.45);
+          poste.position.set(px, 1.45, pz);
+          visual.add(poste);
+        }
+        const tabua1 = meshPS1(new THREE.BoxGeometry(2.7, 0.12, 0.35), matMadeira, 0.5);
+        tabua1.position.set(0, 1.85, 1.42);
+        const tabua2 = tabua1.clone();
+        tabua2.position.set(0, 1.85, -1.42);
+        const caix1 = meshPS1(new THREE.BoxGeometry(0.72, 0.66, 0.72), matMadeira, 0.4);
+        caix1.position.set(-1.35, 0.76, 1.15);
+        caix1.rotation.y = 0.35;
+        visual.add(tabua1, tabua2, caix1);
+      } else if (estagio === 1) {
+        const corpo = meshPS1(new THREE.CylinderGeometry(1.15, 1.45, 3.1, 8), matPedraClara, 0.9);
+        corpo.position.y = 1.98;
+        const faixa = meshPS1(new THREE.CylinderGeometry(1.22, 1.28, 0.4, 8), matTelh, 0.6);
+        faixa.position.y = 2.6;
+        visual.add(corpo, faixa);
+        for (const ang of [0.3, 1.9, 3.5, 5.1]) {
+          const px = Math.cos(ang) * 1.55;
+          const pz = Math.sin(ang) * 1.55;
+          const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.09, 4.1, 5), matMadeiraEscura, 0.45);
+          poste.position.set(px, 2.25, pz);
+          visual.add(poste);
+        }
+      } else {
+        const corpo = meshPS1(new THREE.CylinderGeometry(1.05, 1.5, 4.4, 8), matPedraClara, 0.9);
+        corpo.position.y = 2.62;
+        const cinta = meshPS1(new THREE.CylinderGeometry(1.24, 1.32, 0.42, 8), matTelh, 0.6);
+        cinta.position.y = 3.2;
+        const sacada = meshPS1(new THREE.CylinderGeometry(1.42, 1.18, 0.36, 8), matPedraEscura, 0.65);
+        sacada.position.y = 4.92;
+        const cupula = meshPS1(new THREE.ConeGeometry(1.35, 1.35, 8), matTelh, 0.75);
+        cupula.position.y = 6.75;
+        const pinaculo = meshPS1(new THREE.OctahedronGeometry(0.28, 0), matOuro, 0.35);
+        pinaculo.position.y = 7.55;
+        const porta = meshPS1(new THREE.BoxGeometry(0.68, 1.25, 0.2), matMadeiraEscura, 0.5);
+        porta.position.set(0, 1.05, 1.38);
+
+        const farolTopo = new THREE.Group();
+        farolTopo.position.y = 5.62;
+        const cristal = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 0), matLuz);
+        const anel = meshPS1(new THREE.CylinderGeometry(0.74, 0.74, 0.12, 8), matOuro, 0.4);
+        anel.position.y = -0.35;
+        farolTopo.add(cristal, anel);
+
+        const auraTopo = new THREE.Mesh(
+          new THREE.SphereGeometry(1.05, 8, 6),
+          new THREE.MeshBasicMaterial({
+            color: isSol ? 0xffbe48 : 0x55ffe0,
+            transparent: true,
+            opacity: 0.24,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        auraTopo.position.y = 5.62;
+
+        visual.add(corpo, cinta, sacada, cupula, pinaculo, porta, farolTopo, auraTopo);
+        obra.farolTopo = farolTopo;
+        obra.auraTopo = auraTopo;
+      }
+    }
+
+    obra.reconstruirEstagio = reconstruirEstagio;
+    reconstruirEstagio(0);
+    obrasColetivas[faccao] = obra;
   }
 
+  criarPortoEFarol('solaris');
+  criarPortoEFarol('umbra');
+
+  function atualizarObra(faccao, progresso, meta = 100) {
+    const obra = obrasColetivas[faccao === 'umbra' ? 'umbra' : 'solaris'];
+    if (!obra) return;
+    const m = Math.max(1, Number(meta) || 100);
+    const p = Math.max(0, Number(progresso) || 0);
+    obra.progresso = p;
+    obra.meta = m;
+    const pct = p / m;
+    const novoEstagio = pct >= 1 ? 2 : (pct >= 0.5 ? 1 : 0);
+    if (novoEstagio !== obra.estagio) {
+      obra.reconstruirEstagio(novoEstagio);
+      obra.animPop = 1.0;
+    }
+    const pronto = p >= m;
+    obra.marcador.texto = pronto ? '✨ FAROL PRONTO' : `🏗 FAROL · ${Math.min(m, Math.round(p))}/${m}`;
+    obra.marcador.pos.set(obra.x, novoEstagio === 2 ? 8.2 : (novoEstagio === 1 ? 5.2 : 3.4), obra.z);
+  }
+
+  function animarContribuicaoObra(faccao) {
+    const obra = obrasColetivas[faccao === 'umbra' ? 'umbra' : 'solaris'];
+    if (!obra) return;
+    obra.animPop = 1.0;
+    const isSol = obra.faccao === 'solaris';
+    if (vfx) {
+      vfx.construcao({ x: obra.x, z: obra.z });
+      vfx.emitir(38, {
+        x: obra.x,
+        y: obra.estagio === 2 ? 5.2 : 2.1,
+        z: obra.z,
+        esfera: [0.6, 1.8],
+        velY: [2.2, 5.2],
+        vida: [0.55, 1.15],
+        tam: [0.1, 0.2],
+        tamFim: 0.0,
+        cor: isSol ? 0xffd258 : 0x55ffe0,
+        corFim: 0xffffff,
+        intensidade: 2.6,
+        gravidade: 5.5,
+      });
+    }
+  }
+
+  // Decoração leve na Ilha Central (arbustos e pinheiros nas bordas livres)
   let seed = 77;
   const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-  function pontoNoPlatoIlha(x, z, margem = 0.89) {
-    const ang = Math.atan2(z, x);
-    if (Math.hypot(x, z) > raioIlha(ang) * margem) return false;
-    // Evita trilhas, cabeceiras dos píeres e canteiros dos monumentos nas baías sul
-    if (z > 13.8 && (Math.abs(x + 12.5) < 2.6 || Math.abs(x - 12.5) < 2.6)) return false;
-    if (z > 16.5 && (Math.hypot(x + 16.4, z - 20.5) < 3.6 || Math.hypot(x - 16.4, z - 20.5) < 3.6)) return false;
-    return true;
-  }
-
-  // Arbustos e pedras espalhados pelas bordas pra dar vida ao terreno
-  for (let i = 0; i < 65; i++) {
-    const x = (r() - 0.5) * 76;
-    const z = (r() - 0.5) * 68;
-    if (!pontoNoPlatoIlha(x, z, 0.90)) continue;
-    if (Math.abs(x) < 26.5 && Math.abs(z) < 14.5) continue;
-    if (Math.abs(x) < 6.0 && z < -19.5 && z > -31.5) continue;
-    if (Math.abs(x) < 3.2) continue;
-    if (Math.hypot(Math.abs(x) - 29.5, z - 10.5) < 3.5) continue;
+  for (let i = 0; i < 28; i++) {
+    const ang = (i / 28) * Math.PI * 2;
+    const dist = 24 + r() * 7;
+    const x = Math.cos(ang) * dist;
+    const z = Math.sin(ang) * dist;
+    if (Math.abs(z) < 4.5 || Math.abs(x) < 4.5) continue;
     const ehPedra = i % 2 === 0;
     const deco = meshPS1(
-      new THREE.DodecahedronGeometry(0.42 + r() * 0.35, 0),
+      new THREE.DodecahedronGeometry(0.45 + r() * 0.35, 0),
       ehPedra ? matPedra : matArbusto,
       0.5
     );
-    deco.position.set(x, alturaRelevo(x, z) + 0.22, z);
+    deco.position.set(x, 0.22, z);
     deco.scale.y = 0.65;
     grupo.add(deco);
-    elementosBorda.push({ obj: deco, bx: x, bz: z });
   }
 
-  function criarArvorePinheiro(x, z, esc, moverComIlha = true) {
-    const y = Math.max(0, alturaRelevo(x, z) - 0.08);
+  function criarArvorePinheiro(x, z, esc) {
     const a = new THREE.Group();
-    a.position.set(x, y, z);
+    a.position.set(x, 0, z);
     a.scale.setScalar(esc);
     const tr = meshPS1(new THREE.CylinderGeometry(0.18, 0.28, 1.5, 5), matMadeiraEscura, 0.55);
     tr.position.y = 0.75;
@@ -1593,50 +1119,493 @@ export function criarMapaMuralha(opcoes = {}) {
     c2.position.y = 3.5;
     a.add(tr, c1, c2);
     grupo.add(a);
-    const ent = { group: a, x, y, z, sway: 0, swayDirX: 0, swayDirZ: 0 };
-    if (moverComIlha) elementosBorda.push({ obj: a, bx: x, bz: z });
-    return ent;
+    return { group: a, x, y: 0, z, sway: 0, swayDirX: 0, swayDirZ: 0 };
   }
 
-  const arvoresCand = { solaris: [], umbra: [] };
-  // Floresta de pinheiros ao longe (apoiados nos relevos da ilha, nunca na água!)
-  for (let i = 0; i < 165; i++) {
-    const x = (r() - 0.5) * 84;
-    const z = (r() - 0.5) * 78;
-    if (!pontoNoPlatoIlha(x, z, 0.88)) continue;
-    if (Math.abs(x) < 28.5 && Math.abs(z) < 16.5) continue;
-    if (Math.abs(x) < 38.0 && Math.abs(z - 0.6) < 7.0) continue;
-    if (Math.abs(x) < 6.5 && z < -19.0 && z > -32.0) continue;
-    if (Math.abs(x) < 3.4) continue;
-    if (Math.hypot(Math.abs(x) - 29.5, z - 10.5) < 3.6) continue;
-
-    const pertoLenhador = alturaRelevo(x, z) < 0.85 && Math.hypot(x, z) < 37.5 && Math.abs(x) > 28.5 && z < -5.5;
-    const arv = criarArvorePinheiro(x, z, 1.05 + r() * 1.15, !pertoLenhador);
-    if (pertoLenhador) {
-      arvoresCand[x < 0 ? 'solaris' : 'umbra'].push(arv);
-    }
-  }
-
+  // Árvores dedicadas para lenhadores nas reservas de cada ilha
   for (const faccao of ['solaris', 'umbra']) {
     const lado = faccao === 'solaris' ? -1 : 1;
-    const cand = arvoresCand[faccao].sort(
-      (a, b) => Math.hypot(a.x - lado * 30.0, a.z + 10.5) - Math.hypot(b.x - lado * 30.0, b.z + 10.5)
-    );
-    arvoresLenhador[faccao].push(...cand.slice(0, 4));
     const extras = [
-      [lado * 29.6, -9.2],
-      [lado * 31.4, -11.8],
-      [lado * 28.9, -13.4],
+      [lado * 80 - lado * 8.5, -9.0],
+      [lado * 80 - lado * 10.5, -10.5],
+      [lado * 80 + lado * 7.2, -10.0],
     ];
     for (const [ex, ez] of extras) {
-      if (arvoresLenhador[faccao].length >= 3) break;
-      if (arvoresLenhador[faccao].some((t) => Math.hypot(t.x - ex, t.z - ez) < 2.4)) continue;
-      arvoresLenhador[faccao].push(criarArvorePinheiro(ex, ez, 1.25, false));
+      arvoresLenhador[faccao].push(criarArvorePinheiro(ex, ez, 1.15));
     }
   }
 
   // =======================================================
-  // 7. PERSONAGENS ANIME PS1 REAIS ANDANDO PELO MUNDO + ROTINA VIVA!
+  // 7. ENGINE DE CHUNKS 32×32m + VAGUINHAS + COMPATIBILIDADE DE LOTES
+  // =======================================================
+  const chunksCidade = criarChunksCidade(grupo);
+
+  let popSolaris = 0;
+  let popUmbra = 0;
+  let raioAlvoSol = layout.raioIlhaParaPop('solaris', 0, VAGAS_PADRAO);
+  let raioAlvoUmb = layout.raioIlhaParaPop('umbra', 0, VAGAS_PADRAO);
+  let raioAtualSol = raioAlvoSol;
+  let raioAtualUmb = raioAlvoUmb;
+
+  ilhaSolarisMesh.atualizar(raioAtualSol);
+  ilhaUmbraMesh.atualizar(raioAtualUmb);
+
+  const beaconGrupo = new THREE.Group();
+  beaconGrupo.visible = false;
+  const beaconMat = new THREE.MeshBasicMaterial({
+    color: 0xffd258,
+    transparent: true,
+    opacity: 0.26,
+    side: THREE.DoubleSide,
+  });
+  const beaconFeixe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 10.5, 8, 1, true), beaconMat);
+  beaconFeixe.position.y = 5.25;
+  beaconGrupo.add(beaconFeixe);
+  grupo.add(beaconGrupo);
+
+  const tutorialBeacon = new THREE.Group();
+  tutorialBeacon.visible = false;
+  const tutFeixeMat = new THREE.MeshBasicMaterial({
+    color: 0xffd258,
+    transparent: true,
+    opacity: 0.36,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const tutFeixe = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.72, 14.0, 10, 1, true), tutFeixeMat);
+  tutFeixe.position.y = 7.0;
+  const tutAnelMat = new THREE.MeshBasicMaterial({
+    color: 0xffd258,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const tutAnel = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.45, 24), tutAnelMat);
+  tutAnel.rotation.x = -Math.PI / 2;
+  tutAnel.position.y = 0.09;
+  tutorialBeacon.add(tutFeixe, tutAnel);
+  grupo.add(tutorialBeacon);
+
+  function setBeaconTutorial(x, z, corHex = 0xffd258) {
+    if (x === null || x === undefined || x === false) {
+      tutorialBeacon.visible = false;
+      return;
+    }
+    tutorialBeacon.visible = true;
+    tutorialBeacon.position.set(x, 0, z);
+    tutFeixeMat.color.setHex(corHex);
+    tutAnelMat.color.setHex(corHex);
+  }
+
+  // Marcadores HTML dinâmicos para as 12 vaguinhas da fronteira de cada facção
+  const marcadoresVagasPool = { solaris: [], umbra: [] };
+  for (const faccao of ['solaris', 'umbra']) {
+    for (let i = 0; i < VAGAS_PADRAO; i++) {
+      const m = registrarMarcador(`vaga_${faccao}_${i}`, '', new THREE.Vector3(0, 1.35, 0), 'vaga');
+      m.ativo = false;
+      marcadoresVagasPool[faccao].push(m);
+    }
+  }
+
+  function atualizarMarcadoresVagas() {
+    for (const faccao of ['solaris', 'umbra']) {
+      const vagas = chunksCidade.obterVagas(faccao);
+      const pool = marcadoresVagasPool[faccao];
+      for (let i = 0; i < pool.length; i++) {
+        const m = pool[i];
+        const v = vagas[i];
+        if (v) {
+          m.ativo = true;
+          m.texto = `VAGA #${v.lotIdx + 1}`;
+          m.pos.set(v.x, 1.35, v.z);
+        } else {
+          m.ativo = false;
+        }
+      }
+    }
+  }
+  atualizarMarcadoresVagas();
+
+  const marcadorJogador = registrarMarcador('jogador', '@yngxan', new THREE.Vector3(0, 5, 0), 'jogador');
+  marcadorJogador.ativo = false;
+
+  let bairroAtual = 1;
+  let jogadorInfo = null; // { arroba, faccao, loteLocal, lotIdx, nivelCasa }
+  let loteJogadorAtual = null;
+
+  // Lista de compatibilidade (primeiros 24 lotes por lado) para o Passo 3 migrar o main.js
+  const lotes = [];
+  for (const faccao of ['solaris', 'umbra']) {
+    const ladoObj = faccao === 'umbra' ? layout.umbra : layout.solaris;
+    for (let i = 0; i < 24; i++) {
+      lotes.push({
+        id: `${faccao}_${i}`,
+        faccao,
+        loteLocal: i,
+        lotIdx: i,
+        bairro: 1,
+        numeroGlobal: i + 1,
+        x: ladoObj.posX[i],
+        z: ladoObj.posZ[i],
+        rotY: ladoObj.rotY[i],
+        ocupado: false,
+        dono: null,
+        ehJogador: false,
+        nivelCasa: 0,
+      });
+    }
+  }
+
+  function obterPosicaoLote(faccao, lotIdx) {
+    const f = faccao === 'umbra' ? 'umbra' : 'solaris';
+    const ladoObj = f === 'umbra' ? layout.umbra : layout.solaris;
+    const idx = Math.max(0, Math.min(ladoObj.totalSlots - 1, Math.trunc(Number(lotIdx) || 0)));
+    const x = ladoObj.posX[idx];
+    const z = ladoObj.posZ[idx];
+    const rotY = ladoObj.rotY[idx];
+    const portaZ = z + (Math.cos(rotY) >= 0 ? 1.8 : -1.8);
+    return {
+      faccao: f,
+      lotIdx: idx,
+      x,
+      z,
+      rotY,
+      nivelVisual: ladoObj.nivelVisual[idx],
+      portaZ,
+    };
+  }
+
+  function sincronizarLotesCompatibilidade() {
+    for (const l of lotes) {
+      const pop = l.faccao === 'umbra' ? popUmbra : popSolaris;
+      const ehJog = !!(jogadorInfo && jogadorInfo.faccao === l.faccao && jogadorInfo.lotIdx === l.lotIdx);
+      l.ehJogador = ehJog;
+      if (ehJog) {
+        l.ocupado = true;
+        l.dono = jogadorInfo.arroba;
+        l.nivelCasa = jogadorInfo.nivelCasa || 1;
+      } else if (l.lotIdx < pop) {
+        const d = layout.dadosMoradorDeterministico(l.faccao, l.lotIdx);
+        l.ocupado = true;
+        l.dono = d.arroba;
+        l.nivelCasa = d.nivelCasa;
+      } else {
+        l.ocupado = false;
+        l.dono = null;
+        l.nivelCasa = 0;
+      }
+    }
+  }
+
+  function buscarCasaEmPonto(x, z) {
+    const res = layout.buscarLoteEmXZ(x, z, popSolaris, popUmbra, VAGAS_PADRAO);
+    if (res) {
+      const ehJog = !!(jogadorInfo && jogadorInfo.faccao === res.faccao && jogadorInfo.lotIdx === res.lotIdx);
+      const ocupado = res.ocupado || ehJog;
+      const det = layout.dadosMoradorDeterministico(res.faccao, res.lotIdx);
+      return {
+        ...res,
+        ocupado,
+        ehJogador: ehJog,
+        dono: ehJog ? jogadorInfo.arroba : (ocupado ? det.arroba : null),
+        nivel: ehJog ? (jogadorInfo.nivel || 1) : (ocupado ? det.nivel : 0),
+        classe: ehJog ? (jogadorInfo.classe || 'mago') : (ocupado ? det.classe : null),
+        nivelCasa: ehJog ? (jogadorInfo.nivelCasa || 1) : (ocupado ? res.nivelVisual : 0),
+        loteLocal: res.lotIdx,
+        numeroGlobal: res.lotIdx + 1,
+        bairro: 1,
+      };
+    }
+
+    if (jogadorInfo) {
+      const pJog = obterPosicaoLote(jogadorInfo.faccao, jogadorInfo.lotIdx);
+      if (Math.abs(x - pJog.x) <= 1.85 && Math.abs(z - pJog.z) <= 1.75) {
+        return {
+          faccao: pJog.faccao,
+          lotIdx: pJog.lotIdx,
+          ocupado: true,
+          ehJogador: true,
+          x: pJog.x,
+          z: pJog.z,
+          rotY: pJog.rotY,
+          nivelVisual: pJog.nivelVisual,
+          dono: jogadorInfo.arroba,
+          nivel: jogadorInfo.nivel || 1,
+          classe: jogadorInfo.classe || 'mago',
+          nivelCasa: jogadorInfo.nivelCasa || 1,
+          loteLocal: pJog.lotIdx,
+          numeroGlobal: pJog.lotIdx + 1,
+          bairro: 1,
+        };
+      }
+    }
+    return null;
+  }
+
+  function atualizarBeaconJogador() {
+    if (loteJogadorAtual && jogadorInfo) {
+      beaconGrupo.visible = true;
+      beaconGrupo.position.set(loteJogadorAtual.x, 0, loteJogadorAtual.z);
+      beaconMat.color.setHex(jogadorInfo.faccao === 'solaris' ? 0xffc844 : 0x55ffe0);
+
+      marcadorJogador.ativo = true;
+      marcadorJogador.texto = `${jogadorInfo.arroba} · CASA #${loteJogadorAtual.lotIdx + 1}`;
+      marcadorJogador.estilo = jogadorInfo.faccao === 'solaris' ? 'jogador_sol' : 'jogador_umb';
+      const nv = loteJogadorAtual.nivelCasa || 1;
+      marcadorJogador.pos.set(loteJogadorAtual.x, nv === 3 ? 7.4 : (nv === 2 ? 5.2 : 4.2), loteJogadorAtual.z);
+    } else {
+      beaconGrupo.visible = false;
+      marcadorJogador.ativo = false;
+    }
+  }
+
+  function garantirMoradorNoMapa(moradorEstado) {
+    if (!moradorEstado) return null;
+    const faccao = moradorEstado.faccao === 'umbra' ? 'umbra' : 'solaris';
+    const total = layout.MAX_LOTES_LADO;
+    const idxBruto = Number(moradorEstado.lotIdx ?? moradorEstado.loteLocal ?? 0) || 0;
+    const lotIdx = ((Math.trunc(idxBruto) % total) + total) % total;
+    const nv = Math.max(1, Math.min(3, Math.trunc(Number(moradorEstado.nivelCasa) || 1)));
+
+    jogadorInfo = {
+      arroba: moradorEstado.arroba || '@morador',
+      faccao,
+      loteLocal: lotIdx,
+      lotIdx,
+      nivelCasa: nv,
+      nivel: Math.max(1, Math.trunc(Number(moradorEstado.nivel) || 1)),
+      classe: moradorEstado.classe === 'guerreiro' ? 'guerreiro' : 'mago',
+    };
+
+    chunksCidade.definirJogador(faccao, lotIdx, nv);
+    const pos = obterPosicaoLote(faccao, lotIdx);
+    loteJogadorAtual = {
+      id: `${faccao}_${lotIdx}`,
+      faccao,
+      loteLocal: lotIdx,
+      lotIdx,
+      bairro: 1,
+      numeroGlobal: lotIdx + 1,
+      x: pos.x,
+      z: pos.z,
+      rotY: pos.rotY,
+      ocupado: true,
+      dono: jogadorInfo.arroba,
+      ehJogador: true,
+      nivelCasa: nv,
+    };
+
+    atualizarBeaconJogador();
+    atualizarMarcadoresVagas();
+    sincronizarLotesCompatibilidade();
+    return loteJogadorAtual;
+  }
+
+  function setBairroAtual(numBairro) {
+    const n = Math.trunc(Number(numBairro));
+    bairroAtual = Number.isFinite(n) && n >= 1 ? n : 1;
+    return bairroAtual;
+  }
+
+  function getBairroAtual() {
+    return bairroAtual;
+  }
+
+  function focarJogador(arroba, faccao, loteLocal, nivelCasa = 1, animar = true) {
+    const lote = garantirMoradorNoMapa({
+      arroba,
+      faccao,
+      loteLocal,
+      nivelCasa,
+    });
+
+    if (animar && vfx && lote) {
+      vfx.construcao({ x: lote.x, z: lote.z });
+      aoEvento('construcao', { x: lote.x, y: 1.0, z: lote.z });
+    }
+    return { x: lote.x, z: lote.z, lote };
+  }
+
+  const _rayPlanoTmp = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const _rayPtTmp = new THREE.Vector3();
+
+  function selecionarPorRay(raycaster) {
+    // 1. Marcos especiais primeiro (Prefeito, Dungeon, Escola, Fazenda, Farol/Obra, boneco/online)
+    const hits = raycaster.intersectObjects(alvosClick, false);
+    if (hits.length > 0) {
+      const hitStatic = hits[0];
+      return { ...hitStatic.object.userData, ponto: hitStatic.point.clone() };
+    }
+
+    // 2. Busca O(1) em qualquer uma das 100.000 casas (plano das casas y=1.1 + chão y=0.0 pra vagas)
+    for (const hY of [1.1, 0.0]) {
+      _rayPlanoTmp.constant = -hY;
+      if (!raycaster.ray.intersectPlane(_rayPlanoTmp, _rayPtTmp)) continue;
+
+      const casa = buscarCasaEmPonto(_rayPtTmp.x, _rayPtTmp.z);
+      if (!casa) continue;
+      if (hY > 0 && !casa.ocupado) continue;
+
+      return {
+        tipoClick: 'lote',
+        lote: casa,
+        ponto: _rayPtTmp.clone(),
+      };
+    }
+
+    return null;
+  }
+
+  // =======================================================
+  // 8. CÉU 3D REAL (~1400m) & LUZ/SOMBRA MÓVEL (SNAP 2m)
+  // =======================================================
+  const solGrupo = new THREE.Group();
+  const solCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe896, transparent: true, fog: false });
+  const solCore = new THREE.Mesh(new THREE.IcosahedronGeometry(4.2, 1), solCoreMat);
+  const solHaloInMat = new THREE.MeshBasicMaterial({
+    color: 0xffd260,
+    transparent: true,
+    opacity: 0.30,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const solHaloIn = new THREE.Mesh(new THREE.SphereGeometry(6.6, 10, 8), solHaloInMat);
+  const solHaloOutMat = new THREE.MeshBasicMaterial({
+    color: 0xffa838,
+    transparent: true,
+    opacity: 0.13,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const solHaloOut = new THREE.Mesh(new THREE.SphereGeometry(9.6, 10, 8), solHaloOutMat);
+  solGrupo.add(solCore, solHaloIn, solHaloOut);
+  solGrupo.scale.setScalar(10.6);
+  grupo.add(solGrupo);
+
+  const luaGrupo = new THREE.Group();
+  const luaCoreMat = new THREE.MeshBasicMaterial({ color: 0xdceaff, transparent: true, fog: false });
+  const luaCore = new THREE.Mesh(new THREE.IcosahedronGeometry(3.4, 1), luaCoreMat);
+  const luaAuraInMat = new THREE.MeshBasicMaterial({
+    color: 0x82b2ff,
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const luaAuraIn = new THREE.Mesh(new THREE.SphereGeometry(5.2, 10, 8), luaAuraInMat);
+  const luaAuraOutMat = new THREE.MeshBasicMaterial({
+    color: 0x5c8eff,
+    transparent: true,
+    opacity: 0.10,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const luaAuraOut = new THREE.Mesh(new THREE.SphereGeometry(7.6, 10, 8), luaAuraOutMat);
+  luaGrupo.add(luaCore, luaAuraIn, luaAuraOut);
+  luaGrupo.scale.setScalar(10.6);
+  luaGrupo.visible = false;
+  grupo.add(luaGrupo);
+
+  function criarTexEstrelaPixel() {
+    const c = document.createElement('canvas');
+    c.width = 8;
+    c.height = 8;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 8, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(3, 1, 2, 6);
+    ctx.fillRect(1, 3, 6, 2);
+    ctx.fillRect(2, 2, 4, 4);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    return tex;
+  }
+  const texEstrelaPixel = criarTexEstrelaPixel();
+  const estrelasGrupo = new THREE.Group();
+  const camadasEstrelas = [];
+  let starSeed = 1337;
+  const sr = () => ((starSeed = (starSeed * 16807) % 2147483647) / 2147483647);
+  const coresEstrelas = [
+    new THREE.Color(0xdce6ff),
+    new THREE.Color(0xaee8ff),
+    new THREE.Color(0xffe8b5),
+  ];
+  for (let camada = 0; camada < 2; camada++) {
+    const qtd = 150;
+    const posE = new Float32Array(qtd * 3);
+    const corE = new Float32Array(qtd * 3);
+    for (let i = 0; i < qtd; i++) {
+      const theta = sr() * Math.PI * 2;
+      const phi = Math.acos(0.08 + sr() * 0.90);
+      const rad = 1320 + sr() * 180;
+      posE[i * 3] = Math.sin(phi) * Math.cos(theta) * rad;
+      posE[i * 3 + 1] = Math.cos(phi) * rad;
+      posE[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * rad;
+      const col = coresEstrelas[(i + camada) % coresEstrelas.length];
+      corE[i * 3] = col.r;
+      corE[i * 3 + 1] = col.g;
+      corE[i * 3 + 2] = col.b;
+    }
+    const geoE = new THREE.BufferGeometry();
+    geoE.setAttribute('position', new THREE.BufferAttribute(posE, 3));
+    geoE.setAttribute('color', new THREE.BufferAttribute(corE, 3));
+    const matE = new THREE.PointsMaterial({
+      size: camada === 0 ? 9.5 : 6.8,
+      sizeAttenuation: true,
+      map: texEstrelaPixel,
+      transparent: true,
+      opacity: 0,
+      vertexColors: true,
+      depthWrite: false,
+      fog: false,
+      alphaTest: 0.05,
+    });
+    const pts = new THREE.Points(geoE, matE);
+    estrelasGrupo.add(pts);
+    camadasEstrelas.push({ mat: matE, fase: camada * 1.9, vel: 2.1 + camada * 0.9 });
+  }
+  estrelasGrupo.visible = false;
+  grupo.add(estrelasGrupo);
+
+  const luzSolDia = new THREE.DirectionalLight(0xfff2d8, 2.55);
+  luzSolDia.position.set(22, 34, 18);
+  luzSolDia.castShadow = true;
+  luzSolDia.shadow.mapSize.set(2048, 2048);
+  luzSolDia.shadow.camera.near = 2;
+  luzSolDia.shadow.camera.far = 110;
+  const sCam = 40;
+  luzSolDia.shadow.camera.left = -sCam;
+  luzSolDia.shadow.camera.right = sCam;
+  luzSolDia.shadow.camera.top = sCam;
+  luzSolDia.shadow.camera.bottom = -sCam;
+  luzSolDia.shadow.bias = -0.0007;
+  grupo.add(luzSolDia, luzSolDia.target);
+
+  const luzBounce = new THREE.DirectionalLight(0x88bcff, 0.78);
+  luzBounce.position.set(-20, 14, -18);
+  grupo.add(luzBounce);
+
+  const luzLuaNoite = new THREE.DirectionalLight(0x88a8ff, 0.0);
+  luzLuaNoite.position.set(-16, 26, -16);
+  luzLuaNoite.castShadow = true;
+  luzLuaNoite.shadow.mapSize.set(1024, 1024);
+  luzLuaNoite.shadow.camera.near = 2;
+  luzLuaNoite.shadow.camera.far = 110;
+  luzLuaNoite.shadow.camera.left = -sCam;
+  luzLuaNoite.shadow.camera.right = sCam;
+  luzLuaNoite.shadow.camera.top = sCam;
+  luzLuaNoite.shadow.camera.bottom = -sCam;
+  luzLuaNoite.shadow.bias = -0.001;
+  grupo.add(luzLuaNoite, luzLuaNoite.target);
+
+  // =======================================================
+  // 9. PERSONAGENS (20 NPCs + JOGADOR + ONLINE) & ROTINA NAS 3 ILHAS
   // =======================================================
   const FASES_ROTINA = ['manha', 'tarde', 'noite'];
   const DURACAO_FASE_S = 18;
@@ -1656,7 +1625,9 @@ export function criarMapaMuralha(opcoes = {}) {
   const roupasDemo = [0x9e927c, 0x7c282e, 0x2f3b7c, 0x32583a, 0xa67c32];
 
   function portaCasaZ(lote) {
-    return lote ? lote.z + (lote.z > 0 ? -1.8 : 1.8) : 1.8;
+    if (!lote) return 1.8;
+    const rot = lote.rotY ?? (lote.z > 0 ? Math.PI : 0);
+    return lote.z + (Math.cos(rot) >= 0 ? 1.8 : -1.8);
   }
 
   function criarMoradorMapa(faccao, idx) {
@@ -1678,12 +1649,11 @@ export function criarMapaMuralha(opcoes = {}) {
     grupo.add(pers.root);
 
     const lado = isSol ? -1 : 1;
-    const lotesFac = lotes.filter((l) => l.faccao === faccao && l.ocupado);
-    const loteCasa = lotesFac[idx % Math.max(1, lotesFac.length)] || { x: lado * 15.6, z: -3.6 };
+    const loteCasa = obterPosicaoLote(faccao, idx);
     const trabalho = idx === 0 ? 'guarda' : TRABALHOS_NPC[(idx - 1) % TRABALHOS_NPC.length];
 
-    const zInicial = idx === 0 ? (-2.5 + (isSol ? 0 : 1.5)) : portaCasaZ(loteCasa);
-    const xInicial = idx === 0 ? (lado * 4.0) : loteCasa.x;
+    const zInicial = idx === 0 ? (-1.5 + (isSol ? 0 : 1.5)) : loteCasa.portaZ;
+    const xInicial = idx === 0 ? (lado * 61.5) : loteCasa.x;
     pers.root.position.set(xInicial, 0, zInicial);
     const marcador = registrarMarcador(
       `npc_${faccao}_${idx}`,
@@ -1705,7 +1675,7 @@ export function criarMapaMuralha(opcoes = {}) {
       fase: idx * 1.3,
       acaoCd: 0.6 + (idx % 4) * 0.45,
       vfxPendente: null,
-      alvoGuerraZ: -3.5 + (idx % 6) * 1.35,
+      alvoGuerraZ: -2.4 + (idx % 5) * 1.2,
     });
   }
 
@@ -1713,27 +1683,26 @@ export function criarMapaMuralha(opcoes = {}) {
   for (let i = 0; i < 10; i++) criarMoradorMapa('umbra', i);
 
   function atualizarVisibilidadeNPCs() {
-    const ativosPorLado = populacaoSimulada <= 0
+    const popMax = Math.max(popSolaris, popUmbra);
+    const ativosPorLado = popMax <= 0
       ? 1
-      : Math.min(10, Math.max(2, Math.round(2 + (populacaoSimulada / 100) * 3)));
+      : Math.min(10, Math.max(2, Math.round(2 + (Math.min(200, popMax) / 50) * 3)));
     for (const u of unidades) {
       const ativo = u.idx < ativosPorLado;
       u.ativo = ativo;
-      u.pers.root.visible = ativo;
-      u.marcador.ativo = ativo;
-      if (ativo && u.idx > 0) {
-        const lotesFac = lotes.filter((l) => l.faccao === u.faccao && l.ocupado);
-        if (lotesFac.length > 0) {
-          u.loteCasa = lotesFac[u.idx % lotesFac.length];
-        }
+      const popLado = u.faccao === 'umbra' ? popUmbra : popSolaris;
+      const idxCasa = popLado > 0 ? (u.idx % popLado) : u.idx;
+      u.loteCasa = obterPosicaoLote(u.faccao, idxCasa);
+      if (!ativo) {
+        u.pers.root.visible = false;
+        u.marcador.ativo = false;
       }
     }
   }
 
-  // Personagem real do jogador no Mapa + marcador nítido sobre a cabeça
   const marcadorBonecoJogador = registrarMarcador('boneco_jogador', '@yngxan · 📚 Escola', new THREE.Vector3(0, 2.0, 0), 'boneco_sol');
   marcadorBonecoJogador.ativo = false;
-  let bonecoJogador = null; // { pers, estadoSnapshot, acaoCd, alvoGuerraZ }
+  let bonecoJogador = null;
   let cenaVinculada = null;
   let aoConcluirFaseCb = null;
 
@@ -1747,7 +1716,17 @@ export function criarMapaMuralha(opcoes = {}) {
     return { fase: estado.faseRotina, restanteS, pct };
   }
 
-  // Estado
+  const poeiras = [];
+  for (let i = 0; i < 18; i++) {
+    const p = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.36, 0),
+      new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x9c8f82 : 0xffaa44 })
+    );
+    p.visible = false;
+    grupo.add(p);
+    poeiras.push({ mesh: p, fase: i * 0.65 });
+  }
+
   const estado = {
     prefeito: 'neutro',
     imposto: 10,
@@ -1764,7 +1743,7 @@ export function criarMapaMuralha(opcoes = {}) {
   function textoRotuloBonecoJogador() {
     if (!bonecoJogador) return '';
     const st = bonecoJogador.estadoSnapshot;
-    if (estado.emGuerra) return `${st.arroba} · ⚔ Muralha`;
+    if (estado.emGuerra) return `${st.arroba} · ⚔ Ponte Central`;
     if (estado.faseRotina === 'manha') return `${st.arroba} · 📚 Escola`;
     if (estado.faseRotina === 'noite') return `${st.arroba} · 🏠 Casa`;
     const mapTrab = {
@@ -1773,7 +1752,7 @@ export function criarMapaMuralha(opcoes = {}) {
       mineiro: '⛏ Mina',
       ferreiro: '⚒ Forja',
       construtor: '🔨 Obra',
-      guarda: '🛡 Muralha',
+      guarda: '🛡 Ponte',
     };
     return `${st.arroba} · ${mapTrab[st.trabalho] || '⚒ Trabalho'}`;
   }
@@ -1827,10 +1806,7 @@ export function criarMapaMuralha(opcoes = {}) {
       ...moradorEstado,
       avatar: { ...(moradorEstado.avatar || {}) },
     };
-    const idxSnap = ((Math.trunc(Number(snap.loteLocal) || 0) % coordsLotes.length) + coordsLotes.length) % coordsLotes.length;
-    const lote = loteJogadorAtual
-      || lotes.find((l) => l.faccao === snap.faccao && l.loteLocal === idxSnap)
-      || lotes.find((l) => l.faccao === snap.faccao);
+    const posCasa = obterPosicaoLote(snap.faccao, snap.lotIdx ?? snap.loteLocal ?? 0);
 
     let posAnterior = null;
     let rotAnterior = 0;
@@ -1852,8 +1828,8 @@ export function criarMapaMuralha(opcoes = {}) {
     if (posAnterior) {
       pers.root.position.copy(posAnterior);
       pers.root.rotation.y = rotAnterior;
-    } else if (lote) {
-      pers.root.position.set(lote.x, 0, portaCasaZ(lote));
+    } else {
+      pers.root.position.set(posCasa.x, 0, posCasa.portaZ);
     }
     grupo.add(pers.root);
 
@@ -1899,6 +1875,10 @@ export function criarMapaMuralha(opcoes = {}) {
   function removerJogadorOnline(arroba) {
     const ent = jogadoresOnline.get(arroba);
     if (!ent) return;
+    if (ent.hitbox) {
+      const idxHit = alvosClick.indexOf(ent.hitbox);
+      if (idxHit >= 0) alvosClick.splice(idxHit, 1);
+    }
     grupo.remove(ent.pers.root);
     const idxMarc = marcadores.indexOf(ent.marcador);
     if (idxMarc >= 0) marcadores.splice(idxMarc, 1);
@@ -1918,12 +1898,11 @@ export function criarMapaMuralha(opcoes = {}) {
 
     validos.forEach((j, i) => {
       const faccao = j.faccao === 'umbra' ? 'umbra' : 'solaris';
-      const loteIdx = ((Math.trunc(Number(j.lote ?? j.loteLocal ?? 0) || 0) % coordsLotes.length) + coordsLotes.length) % coordsLotes.length;
-      const loteCasa = lotes.find((l) => l.faccao === faccao && l.loteLocal === loteIdx)
-        || lotes.find((l) => l.faccao === faccao);
+      const loteIdx = Math.trunc(Number(j.lotIdx ?? j.lote ?? j.loteLocal ?? 0) || 0);
+      const loteCasa = obterPosicaoLote(faccao, loteIdx);
       const posAlvo = (j.pos && Number.isFinite(j.pos.x) && Number.isFinite(j.pos.z))
         ? { x: j.pos.x, z: j.pos.z }
-        : (loteCasa ? { x: loteCasa.x, z: portaCasaZ(loteCasa) } : { x: faccao === 'solaris' ? -10 : 10, z: 1.5 });
+        : { x: loteCasa.x, z: loteCasa.portaZ };
 
       const sig = assinaturaOnline(j);
       let ent = jogadoresOnline.get(j.arroba);
@@ -1932,8 +1911,13 @@ export function criarMapaMuralha(opcoes = {}) {
         const posAnt = ent ? ent.pers.root.position.clone() : null;
         const rotAnt = ent ? ent.pers.root.rotation.y : 0;
         if (ent) {
+          if (ent.hitbox) {
+            const idxHit = alvosClick.indexOf(ent.hitbox);
+            if (idxHit >= 0) alvosClick.splice(idxHit, 1);
+          }
           grupo.remove(ent.pers.root);
         }
+
         const pers = criarMeshPersonagemSnap(j);
         if (posAnt) {
           pers.root.position.copy(posAnt);
@@ -1942,6 +1926,15 @@ export function criarMapaMuralha(opcoes = {}) {
           pers.root.position.set(posAlvo.x, 0, posAlvo.z);
         }
         grupo.add(pers.root);
+
+        const hitOnline = new THREE.Mesh(
+          new THREE.BoxGeometry(1.6, 2.4, 1.6),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitOnline.position.set(0, 1.2, 0);
+        hitOnline.userData = { tipoClick: 'jogador_online', arroba: j.arroba, jogador: j };
+        pers.root.add(hitOnline);
+        alvosClick.push(hitOnline);
 
         const marcador = ent?.marcador || registrarMarcador(
           `online_${j.arroba}`,
@@ -1953,6 +1946,7 @@ export function criarMapaMuralha(opcoes = {}) {
         ent = {
           arroba: j.arroba,
           pers,
+          hitbox: hitOnline,
           assinatura: sig,
           marcador,
           snapshot: j,
@@ -1967,6 +1961,7 @@ export function criarMapaMuralha(opcoes = {}) {
         ent.snapshot = j;
         ent.loteCasa = loteCasa;
         ent.alvoPos = j.pos ? posAlvo : null;
+        if (ent.hitbox) ent.hitbox.userData.jogador = j;
       }
 
       ent.marcador.ativo = true;
@@ -1988,31 +1983,38 @@ export function criarMapaMuralha(opcoes = {}) {
 
   function getAlvoRotina(faccao, trabalho, fase, slotIdx, loteCasa, t, noiteNaPraca = false) {
     const lado = faccao === 'solaris' ? -1 : 1;
+    const cx = lado * 80;
+    const escX = lado * 76;
+    const escZ = -15;
+    const fazX = lado * 86;
+    const fazZ = 16;
+
     if (fase === 'manha') {
       const col = (slotIdx % 5) - 2;
       const row = Math.floor(slotIdx / 5) % 2;
-      const bonecoAlvoX = lado * 10.5 + (col < 0 ? -1.55 : 1.55);
+      const bonecoAlvoX = escX + (col < 0 ? -1.55 : 1.55);
       return {
-        x: lado * 10.5 + col * 0.95,
-        z: row === 0 ? 0.45 : 2.35,
+        x: escX + col * 0.95,
+        z: escZ + (row === 0 ? 0.45 : 2.35),
         miraX: bonecoAlvoX,
-        miraZ: 1.35,
+        miraZ: escZ + 1.35,
         ageNoLocal: true,
         tipoAcao: 'treino',
       };
     }
+
     if (fase === 'tarde') {
       if (trabalho === 'fazendeiro') {
         const passo = Math.floor(t / 3.2) + slotIdx * 3;
         const colF = ((passo * 37) % 5) - 2;
         const rowF = ((passo * 19) % 5) - 2;
-        const fx = lado * 31.0 + colF * 1.05;
-        const fz = 0.6 + rowF * 0.72;
+        const fx = fazX + colF * 1.05;
+        const fz = fazZ + rowF * 0.72;
         return {
           x: fx,
           z: fz,
-          miraX: lado * 31.0,
-          miraZ: 0.6,
+          miraX: fazX,
+          miraZ: fazZ,
           ageNoLocal: true,
           tipoAcao: 'fazendeiro',
           alvoVfx: { x: fx, y: 0.55, z: fz },
@@ -2022,8 +2024,8 @@ export function criarMapaMuralha(opcoes = {}) {
         const listaArv = arvoresLenhador[faccao] || [];
         const arv = listaArv[slotIdx % Math.max(1, listaArv.length)];
         if (arv) {
-          const vx = lado * 24.0 - arv.x;
-          const vz = -4.0 - arv.z;
+          const vx = cx - arv.x;
+          const vz = -arv.z;
           const vLen = Math.hypot(vx, vz) || 1;
           return {
             x: arv.x + (vx / vLen) * 1.35,
@@ -2039,7 +2041,7 @@ export function criarMapaMuralha(opcoes = {}) {
       if (trabalho === 'mineiro') {
         const m = minas[faccao];
         if (m) {
-          const baseAng = Math.atan2(2.0 - m.z, lado * 24.0 - m.x);
+          const baseAng = Math.atan2(-m.z, cx - m.x);
           const ang = baseAng + (slotIdx % 2 === 0 ? -0.45 : 0.45);
           return {
             x: m.x + Math.cos(ang) * 1.45,
@@ -2068,10 +2070,9 @@ export function criarMapaMuralha(opcoes = {}) {
         }
       }
       if (trabalho === 'construtor') {
-        const obras = lotes.filter((l) => l.faccao === faccao && !l.ocupado);
-        const poolObra = obras.length > 0 ? obras : lotes.filter((l) => l.faccao === faccao);
-        const obra = poolObra[slotIdx % Math.max(1, poolObra.length)] || loteCasa;
-        const ox = obra ? obra.x + (slotIdx % 2 === 0 ? -1.35 : 1.35) : lado * 15.6;
+        const vagas = chunksCidade.obterVagas(faccao);
+        const obra = vagas[slotIdx % Math.max(1, vagas.length)] || loteCasa;
+        const ox = obra ? obra.x + (slotIdx % 2 === 0 ? -1.35 : 1.35) : cx;
         const oz = obra ? portaCasaZ(obra) : 1.8;
         return {
           x: ox,
@@ -2084,38 +2085,36 @@ export function criarMapaMuralha(opcoes = {}) {
         };
       }
       if (trabalho === 'guarda') {
-        const zPat = Math.sin(t * 0.52 + slotIdx * 1.9) * 5.0;
-        return { x: lado * 4.0, z: zPat, miraX: 0, miraZ: zPat, ageNoLocal: false };
+        const zPat = Math.sin(t * 0.52 + slotIdx * 1.9) * 2.4;
+        return { x: lado * 61.5, z: zPat, miraX: 0, miraZ: zPat, ageNoLocal: false };
       }
       const offX = ((slotIdx % 2) - 0.5) * 1.2;
       const offZ = Math.sin(t * 0.5 + slotIdx) * 0.8;
-      return { x: lado * 12.5 + offX, z: 2.0 + offZ, ageNoLocal: true };
+      return { x: cx + offX, z: offZ, ageNoLocal: true };
     }
-    // noite -> metade se reúne em círculo na Praça Central em volta da fogueira; metade descansa em casa
+
     if (noiteNaPraca && slotIdx % 2 === 1) {
       const idxPraca = Math.floor(slotIdx / 2) % 5;
       const angsPraca = [-0.35, 0.45, 1.25, 2.05, 2.60];
       const ang = angsPraca[idxPraca];
-      const rPraca = 2.05;
-      const fxFogo = lado * 10.5;
-      const fzFogo = 1.4;
+      const rPraca = 2.45;
       return {
-        x: fxFogo - lado * Math.cos(ang) * rPraca,
-        z: fzFogo + Math.sin(ang) * rPraca,
-        miraX: fxFogo,
-        miraZ: fzFogo,
+        x: cx - lado * Math.cos(ang) * rPraca,
+        z: Math.sin(ang) * rPraca,
+        miraX: cx,
+        miraZ: 0,
         ageNoLocal: false,
         gestoFogo: true,
       };
     }
-    const lx = loteCasa ? loteCasa.x : lado * 15.6;
-    const lz = loteCasa ? loteCasa.z : -3.6;
-    const frenteZ = portaCasaZ(loteCasa || { x: lx, z: lz });
+
+    const casa = loteCasa || obterPosicaoLote(faccao, slotIdx);
+    const frenteZ = portaCasaZ(casa);
     return {
-      x: lx,
+      x: casa.x,
       z: frenteZ,
-      miraX: lx,
-      miraZ: lz + (lz > 0 ? -4.0 : 4.0),
+      miraX: casa.x,
+      miraZ: casa.z + (frenteZ > casa.z ? 3.5 : -3.5),
       ageNoLocal: false,
     };
   }
@@ -2136,19 +2135,18 @@ export function criarMapaMuralha(opcoes = {}) {
   }
   aplicarCorPrefeitura('neutro');
 
-  // ===== CICLO DIA / TARDE / NOITE COM TRANSIÇÃO SUAVE =====
+  // ===== CICLO DIA / TARDE / NOITE =====
   const C = (h) => new THREE.Color(h);
-  let fatorTerrenoAplicado = 1.0;
   function posAstro(ang, alvo) {
     return alvo.set(
-      Math.cos(ang) * 510,
-      Math.sin(ang) * 280,
-      -430 - Math.abs(Math.sin(ang)) * 90
+      Math.cos(ang) * 1120,
+      Math.sin(ang) * 620,
+      -960 - Math.abs(Math.sin(ang)) * 180
     );
   }
   const PRESETS_LUZ = {
     manha: {
-      ceu: C(0x6ea6dc), nevoa: C(0x8ec0e8), perto: 66, longe: 185,
+      ceu: C(0x6ea6dc), nevoa: C(0x8ec0e8), perto: 75, longe: 240,
       sol: 2.55, corSol: C(0xfff2d8), posSol: new THREE.Vector3(22, 34, 18),
       bounce: 0.78, corBounce: C(0x88bcff), lua: 0.0,
       janela: 0.35, fogo: 2.0, discoSol: 1, discoLua: 0, estrelas: 0.0,
@@ -2157,7 +2155,7 @@ export function criarMapaMuralha(opcoes = {}) {
       bloom: 0.45, saturacao: 1.0, vinheta: 0.22,
     },
     tarde: {
-      ceu: C(0xd98c62), nevoa: C(0xe6a77a), perto: 52, longe: 165,
+      ceu: C(0xd98c62), nevoa: C(0xe6a77a), perto: 62, longe: 215,
       sol: 2.1, corSol: C(0xffb06a), posSol: new THREE.Vector3(34, 13, 6),
       bounce: 0.55, corBounce: C(0x9a7cff), lua: 0.0,
       janela: 0.95, fogo: 3.2, discoSol: 1, discoLua: 0.35, estrelas: 0.2,
@@ -2166,7 +2164,7 @@ export function criarMapaMuralha(opcoes = {}) {
       bloom: 0.7, saturacao: 1.12, vinheta: 0.32,
     },
     noite: {
-      ceu: C(0x100d22), nevoa: C(0x15112c), perto: 36, longe: 98,
+      ceu: C(0x100d22), nevoa: C(0x15112c), perto: 46, longe: 155,
       sol: 0.0, corSol: C(0xff8a50), posSol: new THREE.Vector3(36, 4, 0),
       bounce: 0.25, corBounce: C(0x5a6cff), lua: 1.15,
       janela: 1.7, fogo: 5.8, discoSol: 0, discoLua: 1, estrelas: 1.0,
@@ -2175,17 +2173,23 @@ export function criarMapaMuralha(opcoes = {}) {
       bloom: 1.05, saturacao: 0.92, vinheta: 0.48,
     },
   };
-  // Estado de luz atual (interpolado a cada frame em direção ao alvo)
+
   const luzAtual = {};
   for (const [k, v] of Object.entries(PRESETS_LUZ.manha)) luzAtual[k] = v && v.clone ? v.clone() : v;
   let luzAlvo = PRESETS_LUZ.manha;
 
   let tempoCeu = 0;
+  let camAlvoSnapX = 0;
+  let camAlvoSnapZ = 0;
+  let distCameraAtual = 45;
+
   function aplicarLuz() {
     const L = luzAtual;
     posAstro(L.angSol, solGrupo.position);
+    solGrupo.position.x += camAlvoSnapX;
+    solGrupo.position.z += camAlvoSnapZ;
     L.posDiscoSol.copy(solGrupo.position);
-    solGrupo.visible = L.discoSol > 0.01 && solGrupo.position.y > -24;
+    solGrupo.visible = L.discoSol > 0.01 && solGrupo.position.y > -60;
     solCoreMat.opacity = L.discoSol;
     solCoreMat.color.copy(L.corDiscoSol).multiplyScalar(2.4);
     solHaloInMat.color.copy(L.corDiscoSol);
@@ -2193,38 +2197,48 @@ export function criarMapaMuralha(opcoes = {}) {
     solHaloOutMat.opacity = 0.13 * L.discoSol;
 
     posAstro(L.angLua, luaGrupo.position);
-    luaGrupo.visible = L.discoLua > 0.01 && luaGrupo.position.y > -24;
+    luaGrupo.position.x += camAlvoSnapX;
+    luaGrupo.position.z += camAlvoSnapZ;
+    luaGrupo.visible = L.discoLua > 0.01 && luaGrupo.position.y > -60;
     luaCoreMat.opacity = L.discoLua;
     luaCoreMat.color.setRGB(1.4, 1.55, 1.85);
     luaAuraInMat.opacity = 0.24 * L.discoLua;
     luaAuraOutMat.opacity = 0.10 * L.discoLua;
 
+    estrelasGrupo.position.set(camAlvoSnapX, 0, camAlvoSnapZ);
     estrelasGrupo.visible = L.estrelas > 0.01;
     for (const c of camadasEstrelas) {
       c.mat.opacity = L.estrelas * (0.82 + 0.18 * Math.sin(tempoCeu * c.vel + c.fase));
     }
+
     luzSolDia.intensity = L.sol;
     luzSolDia.color.copy(L.corSol);
-    luzSolDia.position.copy(L.posSol);
+    luzSolDia.target.position.set(camAlvoSnapX, 0, camAlvoSnapZ);
+    luzSolDia.position.set(camAlvoSnapX + L.posSol.x, L.posSol.y, camAlvoSnapZ + L.posSol.z);
+
     luzBounce.intensity = L.bounce;
     luzBounce.color.copy(L.corBounce);
+
     luzLuaNoite.intensity = L.lua;
-    // Performance: mapa de sombra só é re-renderizado quando a luz está acesa
+    luzLuaNoite.target.position.set(camAlvoSnapX, 0, camAlvoSnapZ);
+    luzLuaNoite.position.set(camAlvoSnapX - 16, 26, camAlvoSnapZ - 16);
+
     luzSolDia.shadow.autoUpdate = L.sol > 0.05;
     luzLuaNoite.shadow.autoUpdate = L.lua > 0.02;
     matJanela.emissiveIntensity = L.janela;
     for (const l of luzesFogo) l.intensity = L.fogo;
-    const kFog = 1 + Math.max(0, fatorTerrenoAplicado - 1) * 1.45;
+
+    const kZoom = Math.max(1, distCameraAtual / 55);
     const alvoCena = cenaVinculada;
     if (alvoCena && grupo.visible) {
       alvoCena.background.copy(L.ceu);
       if (alvoCena.fog) {
         alvoCena.fog.color.copy(L.nevoa);
-        alvoCena.fog.near = L.perto * kFog;
-        alvoCena.fog.far = L.longe * kFog;
+        alvoCena.fog.near = L.perto * kZoom;
+        alvoCena.fog.far = L.longe * kZoom;
       }
     }
-    if (vfx) vfx.setNevoa(L.perto * 0.6 * kFog, L.longe * kFog);
+    if (vfx) vfx.setNevoa(L.perto * 0.6 * kZoom, L.longe * kZoom);
   }
 
   function interpolarLuz(k) {
@@ -2248,7 +2262,6 @@ export function criarMapaMuralha(opcoes = {}) {
     return PRESETS_LUZ[fase] || PRESETS_LUZ.manha;
   }
 
-  // Troca de período IMEDIATA (usada ao voltar do quarto / carteira)
   function setPeriodo(periodo, cenaRef) {
     if (cenaRef && cenaRef !== false) cenaVinculada = cenaRef;
     estado.periodo = periodo;
@@ -2273,8 +2286,6 @@ export function criarMapaMuralha(opcoes = {}) {
     return fogosEscola;
   }
 
-  // Troca de fase da rotina. Por padrão a luz faz transição suave (~3s);
-  // passe imediato = true para cortar direto (ex: ao abrir o mapa).
   function setFaseRotina(fase, cenaRef, imediato = false) {
     if (cenaRef && cenaRef !== false) cenaVinculada = cenaRef;
     const f = FASES_ROTINA.includes(fase) ? fase : 'manha';
@@ -2356,13 +2367,6 @@ export function criarMapaMuralha(opcoes = {}) {
         cor: 0x7affff, corFim: 0x22c8ff, intensidade: 3.2,
         gravidade: 5.0, arrasto: 1.4,
       });
-      vfx.emitir(7, {
-        x: pt.x, y: pt.y, z: pt.z,
-        esfera: [1.0, 2.3], esferaCima: true,
-        vida: [0.32, 0.62], tam: [0.05, 0.09], tamFim: 0.0,
-        cor: 0xffe26a, corFim: 0xffa820, intensidade: 2.8,
-        gravidade: 5.5, arrasto: 1.4,
-      });
       return;
     }
     if (tipo === 'fazendeiro' && alvo.alvoVfx) {
@@ -2384,12 +2388,6 @@ export function criarMapaMuralha(opcoes = {}) {
         vida: [0.8, 1.4], tam: [0.22, 0.36], tamFim: [0.55, 0.85],
         cor: 0xb09e84, corFim: 0xd0c4b2, alfa: [0.32, 0.48], arrasto: 1.4,
       });
-      vfx.emitir(6, {
-        x: pt.x, y: pt.y + 0.25, z: pt.z,
-        esfera: [0.8, 1.6], esferaCima: true,
-        vida: [0.25, 0.45], tam: [0.04, 0.07], tamFim: 0.0,
-        cor: 0xffe098, corFim: 0xffa030, intensidade: 2.4, gravidade: 4.5,
-      });
       return;
     }
 
@@ -2397,7 +2395,7 @@ export function criarMapaMuralha(opcoes = {}) {
     vfx.impacto(pos, Math.sin(ry), Math.cos(ry), cor);
   }
 
-  function moverPersonagemRotina(ent, alvo, dt, vel, intervaloAcao, t = 0) {
+  function moverPersonagemRotina(ent, alvo, dt, vel, intervaloAcao, t = 0, visivelParaAnimar = true) {
     const pos = ent.pers.root.position;
     const dx = alvo.x - pos.x;
     const dz = alvo.z - pos.z;
@@ -2417,7 +2415,7 @@ export function criarMapaMuralha(opcoes = {}) {
       if (Math.hypot(mdx, mdz) > 0.05) {
         yawBase = Math.atan2(mdx, mdz);
       }
-      if (alvo.gestoFogo) {
+      if (alvo.gestoFogo && visivelParaAnimar) {
         const f = ent.fase || 0;
         ent.pers.root.rotation.y = yawBase + Math.sin(t * 2.1 + f) * 0.22;
         pos.y = Math.max(0, Math.sin(t * 4.4 + f) * 0.028);
@@ -2428,6 +2426,8 @@ export function criarMapaMuralha(opcoes = {}) {
     } else {
       pos.y = 0;
     }
+
+    if (!visivelParaAnimar) return;
 
     if (ent.vfxPendente) {
       ent.vfxPendente.t -= dt;
@@ -2449,95 +2449,137 @@ export function criarMapaMuralha(opcoes = {}) {
     ent.pers.atualizar(dt, andando);
   }
 
-  // Emissores de partículas do mapa (fogo, cristais, lanternas, vagalumes, poeira)
   function atualizarVFX(dt, foco) {
     if (!vfx) return;
     const L = luzAtual;
+    const fx = foco ? foco.x : 0;
+    const fz = foco ? foco.z : 0;
     const noite = Math.min(1, L.fogo / 5.8);
     for (const f of fogosEscola) {
+      if (Math.hypot(f.x - fx, f.z - fz) > 95) continue;
       if (f.sol) vfx.faiscasFogo(f, dt, 0.7 + noite * 0.8);
       else vfx.chamaCristal(f, dt, 0.7 + noite * 0.8);
     }
     const escuro = THREE.MathUtils.clamp((L.janela - 0.35) / 1.35, 0, 1);
     if (escuro > 0.05) {
-      for (const p of posLanternas) vfx.brasaLanterna(p, dt, escuro * 1.5);
+      for (const p of posLanternas) {
+        if (Math.hypot(p.x - fx, p.z - fz) <= 85) vfx.brasaLanterna(p, dt, escuro * 1.5);
+      }
     }
-    for (const p of entradaDungeon.pontosFogo) {
-      vfx.faiscasFogo({ x: p.x + posDungeon.x, y: p.y + posDungeon.y, z: p.z + posDungeon.z }, dt, 0.9);
+    if (Math.hypot(posDungeon.x - fx, posDungeon.z - fz) <= 85) {
+      for (const p of entradaDungeon.pontosFogo) {
+        vfx.faiscasFogo({ x: p.x + posDungeon.x, y: p.y + posDungeon.y, z: p.z + posDungeon.z }, dt, 0.9);
+      }
     }
     if (foco) {
       if (L.estrelas > 0.2) {
-        // Vagalumes dourados do lado Solaris e cianos do lado Umbra
-        const lado = foco.x < 0 ? 0xffe070 : 0x66ffe0;
-        vfx.vagalumes(foco, dt, lado, L.estrelas);
+        const ladoCor = foco.x < 0 ? 0xffe070 : 0x66ffe0;
+        vfx.vagalumes(foco, dt, ladoCor, L.estrelas);
       } else {
         vfx.poeiraAr(foco, dt, 1 - escuro * 0.6);
       }
     }
-    vfx.orbeDourado({ x: 0, y: 11.75, z: 0 }, dt);
+    if (Math.hypot(fx, fz) <= 90) {
+      vfx.orbeDourado({ x: 0, y: 11.75, z: 0 }, dt);
+    }
   }
 
-  const expansao = criarSistemaExpansao(grupo, {
-    matCalcada,
-    matTerra,
-    matPedra,
-    matPedraClara,
-    matPedraEscura,
-    matReboco,
-    matMadeira,
-    matMadeiraEscura,
-    matJanela,
-    matOuro,
-  });
+  function definirPopulacaoReinos(popSol, popUmb) {
+    popSolaris = Math.max(0, Math.min(layout.MAX_LOTES_LADO, Math.trunc(Number(popSol) || 0)));
+    popUmbra = Math.max(0, Math.min(layout.MAX_LOTES_LADO, Math.trunc(Number(popUmb) || 0)));
+    chunksCidade.definirPopulacao(popSolaris, popUmbra);
 
-  function simularPopulacao(qtd) {
-    const alvo = Math.max(0, Math.min(100000, Math.round(Number(qtd) || 0)));
-    const cresceu = alvo > populacaoSimulada;
-    populacaoSimulada = alvo;
-    expansao.definirPopulacao(alvo, false);
-    aplicarBairroNosLotes(false, cresceu);
+    raioAlvoSol = layout.raioIlhaParaPop('solaris', popSolaris, VAGAS_PADRAO);
+    raioAlvoUmb = layout.raioIlhaParaPop('umbra', popUmbra, VAGAS_PADRAO);
+    atualizarMarcadoresVagas();
+    sincronizarLotesCompatibilidade();
     atualizarVisibilidadeNPCs();
     return {
-      populacao: populacaoSimulada,
-      fator: expansao.getFatorAlvo(),
+      popSolaris,
+      popUmbra,
+      raioSolaris: raioAlvoSol,
+      raioUmbra: raioAlvoUmb,
+    };
+  }
+
+  function simularPopulacao(qtd) {
+    const total = Math.max(0, Math.min(layout.MAX_LOTES_TOTAL, Math.round(Number(qtd) || 0)));
+    const popSol = Math.ceil(total / 2);
+    const popUmb = Math.floor(total / 2);
+    const res = definirPopulacaoReinos(popSol, popUmb);
+    return {
+      populacao: total,
+      popSolaris: res.popSolaris,
+      popUmbra: res.popUmbra,
+      fator: Math.max(raioAlvoSol, raioAlvoUmb) / 80,
       raio: getRaioExpansao(),
     };
   }
 
   function getPopulacaoSimulada() {
-    return populacaoSimulada;
+    return popSolaris + popUmbra;
   }
 
   function getFatorExpansao() {
-    return Math.max(expansao.getFatorAtual(), expansao.getFatorAlvo());
+    return Math.max(raioAtualSol, raioAtualUmb, raioAlvoSol, raioAlvoUmb) / 80;
   }
 
   function getRaioExpansao() {
-    return 46 * getFatorExpansao();
+    return Math.max(raioAtualSol, raioAtualUmb, raioAlvoSol, raioAlvoUmb);
   }
 
-  function atualizar(dt, t, foco) {
-    tempoCeu = t;
-    const resExp = expansao.atualizar(dt, estado.muralhaCaida);
-    if (resExp.mudou || Math.abs(resExp.fatorAtual - fatorTerrenoAplicado) > 0.0005) {
-      fatorTerrenoAplicado = resExp.fatorAtual;
-      aplicarExpansaoTerreno(fatorTerrenoAplicado);
+  const _focoFallback = new THREE.Vector3(0, 0, 0);
+
+  function atualizarCamera(camera, camAlvo, ehNoiteParam) {
+    const ehNoite = ehNoiteParam !== undefined
+      ? !!ehNoiteParam
+      : (estado.periodo === 'noite' || luzAtual.estrelas > 0.45);
+    const alvo = camAlvo || _focoFallback;
+    if (camera) {
+      distCameraAtual = camera.position.distanceTo(alvo);
     }
-    // Transição suave de luz (constante de tempo ~0.9s → quase completa em ~3s)
+    chunksCidade.atualizarCamera(camera || null, alvo, ehNoite);
+  }
+
+  function atualizar(dt, t, foco, cameraOpt) {
+    tempoCeu = t;
+    uTempoAgua.value = t;
+
+    const alvoFoco = foco || _focoFallback;
+    camAlvoSnapX = Math.round(alvoFoco.x / 2) * 2;
+    camAlvoSnapZ = Math.round(alvoFoco.z / 2) * 2;
+    if (cameraOpt) {
+      distCameraAtual = cameraOpt.position.distanceTo(alvoFoco);
+    }
+
+    // Interpolação suave do raio das ilhas Solaris e Umbra conforme população
+    const kRaio = 1 - Math.exp(-dt / 0.55);
+    if (Math.abs(raioAtualSol - raioAlvoSol) > 0.05) {
+      raioAtualSol = THREE.MathUtils.lerp(raioAtualSol, raioAlvoSol, kRaio);
+      ilhaSolarisMesh.atualizar(raioAtualSol);
+    } else if (raioAtualSol !== raioAlvoSol) {
+      raioAtualSol = raioAlvoSol;
+      ilhaSolarisMesh.atualizar(raioAtualSol);
+    }
+
+    if (Math.abs(raioAtualUmb - raioAlvoUmb) > 0.05) {
+      raioAtualUmb = THREE.MathUtils.lerp(raioAtualUmb, raioAlvoUmb, kRaio);
+      ilhaUmbraMesh.atualizar(raioAtualUmb);
+    } else if (raioAtualUmb !== raioAlvoUmb) {
+      raioAtualUmb = raioAlvoUmb;
+      ilhaUmbraMesh.atualizar(raioAtualUmb);
+    }
+
     interpolarLuz(1 - Math.exp(-dt / 0.9));
     aplicarLuz();
-    atualizarVFX(dt, foco);
+    atualizarVFX(dt, alvoFoco);
     if (vfx) vfx.atualizar(dt);
 
-    // Ondulação suave da água PS1 ao redor da ilha + respiração da espuma na borda
-    for (let i = 0; i < posAgua.count; i++) {
-      const wx = baseAguaXZ[i * 2];
-      const wz = baseAguaXZ[i * 2 + 1];
-      posAgua.setY(i, Math.sin(wx * 0.16 + t * 1.35) * 0.10 + Math.cos(wz * 0.19 - t * 1.05) * 0.08);
-    }
-    posAgua.needsUpdate = true;
+    const ehNoite = estado.periodo === 'noite' || luzAtual.estrelas > 0.45;
+    chunksCidade.atualizarCamera(cameraOpt || null, alvoFoco, ehNoite);
+
     const pulsoEspuma = Math.sin(t * 2.1);
-    espumaAnel.scale.set(1 + pulsoEspuma * 0.012, 1, 1 + pulsoEspuma * 0.012);
+    espumaCentral.scale.set(1 + pulsoEspuma * 0.012, 1, 1 + pulsoEspuma * 0.012);
     matEspuma.opacity = 0.44 + pulsoEspuma * 0.13;
 
     orbePref.rotation.y = t * 1.4;
@@ -2562,20 +2604,6 @@ export function criarMapaMuralha(opcoes = {}) {
       c.rotation.y = t * 2.4;
     });
 
-    for (const l of lotes) {
-      if (l.animSubir > 0) {
-        if (vfx && !l.vfxSubindo) {
-          l.vfxSubindo = true;
-          vfx.construcao({ x: l.x, z: l.z });
-          aoEvento('construcao', { x: l.x, y: 1.0, z: l.z });
-        }
-        l.animSubir = Math.max(0, l.animSubir - dt * 1.8);
-        if (l.animSubir <= 0) l.vfxSubindo = false;
-        const s = 1 - l.animSubir;
-        l.casaContainer.scale.y = Math.max(0.05, s + Math.sin(s * Math.PI) * 0.16);
-      }
-    }
-
     for (const obra of Object.values(obrasColetivas)) {
       if (obra.animPop > 0) {
         obra.animPop = Math.max(0, obra.animPop - dt * 2.6);
@@ -2590,7 +2618,7 @@ export function criarMapaMuralha(opcoes = {}) {
           const pulso = 1 + Math.sin(t * 3.4) * 0.16;
           obra.auraTopo.scale.setScalar(pulso);
         }
-        if (vfx && Math.random() < dt * 7) {
+        if (vfx && Math.hypot(obra.x - alvoFoco.x, obra.z - alvoFoco.z) < 85 && Math.random() < dt * 7) {
           const pLuz = { x: obra.x, y: 5.6, z: obra.z };
           if (obra.faccao === 'solaris') vfx.faiscasFogo(pLuz, dt, 0.9);
           else vfx.chamaCristal(pLuz, dt, 0.9);
@@ -2611,6 +2639,7 @@ export function criarMapaMuralha(opcoes = {}) {
       tutAnelMat.opacity = 0.56 + Math.sin(t * 5.0) * 0.24;
     }
 
+    // Colapso dos Portões-Muralha nas 2 pontes durante a Guerra
     const alvoQueda = estado.emGuerra ? 1 : 0;
     estado.muralhaCaida = THREE.MathUtils.lerp(estado.muralhaCaida, alvoQueda, dt * (estado.emGuerra ? 1.8 : 1.2));
     for (const b of blocosMuralha) {
@@ -2619,7 +2648,6 @@ export function criarMapaMuralha(opcoes = {}) {
       b.mesh.rotation.x = b.quedaRotX * k;
       b.mesh.rotation.z = b.quedaRotZ * k;
       b.mesh.scale.y = THREE.MathUtils.lerp(1.0, 0.35, k);
-      // Poeira e estilhaços quando cada bloco da Muralha desaba
       if (vfx) {
         if (k > 0.45 && !b.vfxCaiu) {
           b.vfxCaiu = true;
@@ -2631,51 +2659,59 @@ export function criarMapaMuralha(opcoes = {}) {
       }
     }
 
+    const refCamX = cameraOpt ? cameraOpt.position.x : alvoFoco.x;
+    const refCamZ = cameraOpt ? cameraOpt.position.z : alvoFoco.z;
+
     if (estado.emGuerra) {
       estado.guerraT -= dt;
       for (const u of unidades) {
         if (!u.ativo) continue;
-        const alvoX = u.faccao === 'solaris' ? -2.8 : 2.8;
+        const p = u.pers.root.position;
+        const alvoX = u.faccao === 'solaris' ? -11.5 : 11.5;
+        const dCam = Math.hypot(p.x - refCamX, p.z - refCamZ);
+        const vis = dCam <= 75;
+        u.pers.root.visible = vis;
+        u.marcador.ativo = vis;
         moverPersonagemRotina(u, {
           x: alvoX,
           z: u.alvoGuerraZ,
           miraX: 0,
           miraZ: u.alvoGuerraZ,
           ageNoLocal: true,
-        }, dt, 4.8, 1.05, t);
-        const p = u.pers.root.position;
+        }, dt, 9.5, 1.05, t, vis);
         u.marcador.texto = '⚔';
         u.marcador.pos.set(p.x, 1.95, p.z);
       }
       if (bonecoJogador) {
         const st = bonecoJogador.estadoSnapshot;
-        const alvoX = st.faccao === 'solaris' ? -2.6 : 2.6;
+        const alvoX = st.faccao === 'solaris' ? -10.5 : 10.5;
         moverPersonagemRotina(bonecoJogador, {
           x: alvoX,
           z: bonecoJogador.alvoGuerraZ,
           miraX: 0,
           miraZ: bonecoJogador.alvoGuerraZ,
           ageNoLocal: true,
-        }, dt, 5.0, 0.95, t);
+        }, dt, 10.0, 0.95, t, true);
         atualizarMarcadorBonecoJogador();
       }
       for (const ent of jogadoresOnline.values()) {
-        const alvoX = ent.snapshot.faccao === 'umbra' ? 2.4 : -2.4;
+        const alvoX = ent.snapshot.faccao === 'umbra' ? 10.0 : -10.0;
         moverPersonagemRotina(ent, {
           x: alvoX,
           z: ent.alvoGuerraZ,
           miraX: 0,
           miraZ: ent.alvoGuerraZ,
           ageNoLocal: true,
-        }, dt, 4.8, 1.0, t);
+        }, dt, 9.5, 1.0, t, true);
         const p = ent.pers.root.position;
         ent.marcador.pos.set(p.x, 1.95, p.z);
       }
       for (const p of poeiras) {
         p.mesh.visible = true;
+        const ladoPonte = (p.fase % 2 > 1) ? -48 : 48;
         const a = t * 2.5 + p.fase;
-        const rad = 2.8 + Math.sin(t * 4 + p.fase) * 2.4;
-        p.mesh.position.set(Math.cos(a) * rad, 0.8 + Math.abs(Math.sin(t * 7 + p.fase)) * 2.2, Math.sin(a) * rad);
+        const rad = 2.6 + Math.sin(t * 4 + p.fase) * 2.2;
+        p.mesh.position.set(ladoPonte + Math.cos(a) * rad, 0.8 + Math.abs(Math.sin(t * 7 + p.fase)) * 2.2, Math.sin(a) * rad);
         p.mesh.scale.setScalar(0.5 + Math.sin(t * 12 + p.fase) * 0.45);
       }
       if (estado.guerraT <= 0) {
@@ -2723,21 +2759,27 @@ export function criarMapaMuralha(opcoes = {}) {
 
       for (const u of unidades) {
         if (!u.ativo) continue;
-        const alvo = getAlvoRotina(u.faccao, u.trabalho, estado.faseRotina, u.idx, u.loteCasa, t, true);
-        moverPersonagemRotina(u, alvo, dt, 3.4, 2.0 + (u.idx % 3) * 0.4, t);
         const p = u.pers.root.position;
-        if (estado.faseRotina === 'manha') u.marcador.texto = '📚';
-        else if (estado.faseRotina === 'tarde') u.marcador.texto = ICONES_TRABALHO[u.trabalho] || '⚒';
-        else u.marcador.texto = u.idx % 2 === 1 ? '🔥' : '💤';
-        u.marcador.pos.set(p.x, 1.95, p.z);
+        const dCam = Math.hypot(p.x - refCamX, p.z - refCamZ);
+        const vis = dCam <= 65;
+        u.pers.root.visible = vis;
+        u.marcador.ativo = vis;
+
+        const alvo = getAlvoRotina(u.faccao, u.trabalho, estado.faseRotina, u.idx, u.loteCasa, t, true);
+        moverPersonagemRotina(u, alvo, dt, 4.2, 2.0 + (u.idx % 3) * 0.4, t, vis);
+        if (vis) {
+          if (estado.faseRotina === 'manha') u.marcador.texto = '📚';
+          else if (estado.faseRotina === 'tarde') u.marcador.texto = ICONES_TRABALHO[u.trabalho] || '⚒';
+          else u.marcador.texto = u.idx % 2 === 1 ? '🔥' : '💤';
+          u.marcador.pos.set(p.x, 1.95, p.z);
+        }
       }
 
       if (bonecoJogador) {
         const st = bonecoJogador.estadoSnapshot;
-        const lote = loteJogadorAtual
-          || lotes.find((l) => l.faccao === st.faccao && l.loteLocal === (st.loteLocal % coordsLotes.length));
+        const lote = loteJogadorAtual || obterPosicaoLote(st.faccao, st.lotIdx ?? st.loteLocal ?? 0);
         const alvoJ = getAlvoRotina(st.faccao, st.trabalho, estado.faseRotina, 0, lote, t, false);
-        moverPersonagemRotina(bonecoJogador, alvoJ, dt, 3.8, 1.8, t);
+        moverPersonagemRotina(bonecoJogador, alvoJ, dt, 4.5, 1.8, t, true);
         atualizarMarcadorBonecoJogador();
       }
 
@@ -2746,9 +2788,12 @@ export function criarMapaMuralha(opcoes = {}) {
         const alvoO = ent.alvoPos
           ? { x: ent.alvoPos.x, z: ent.alvoPos.z, ageNoLocal: false }
           : getAlvoRotina(st.faccao, st.trabalho || 'fazendeiro', estado.faseRotina, ent.slotIdx, ent.loteCasa, t, false);
-        moverPersonagemRotina(ent, alvoO, dt, 4.0, 2.0, t);
         const p = ent.pers.root.position;
-        ent.marcador.pos.set(p.x, 1.95, p.z);
+        const vis = Math.hypot(p.x - refCamX, p.z - refCamZ) <= 95;
+        ent.pers.root.visible = vis;
+        ent.marcador.ativo = vis;
+        moverPersonagemRotina(ent, alvoO, dt, 4.5, 2.0, t, vis);
+        if (vis) ent.marcador.pos.set(p.x, 1.95, p.z);
       }
     }
   }
@@ -2759,6 +2804,7 @@ export function criarMapaMuralha(opcoes = {}) {
     lotes,
     marcadores,
     focarJogador,
+    focarLoteJogador: focarJogador,
     setBairroAtual,
     getBairroAtual,
     selecionarPorRay,
@@ -2779,9 +2825,17 @@ export function criarMapaMuralha(opcoes = {}) {
     iniciarGuerra,
     aplicarResultadoGuerra,
     simularPopulacao,
+    definirPopulacaoReinos,
     getPopulacaoSimulada,
     getFatorExpansao,
     getRaioExpansao,
+    buscarCasaEmPonto,
+    obterPosicaoLote,
+    garantirMoradorNoMapa,
+    obterVagas: chunksCidade.obterVagas,
+    getLoteJogador: () => loteJogadorAtual,
+    obterEstatisticasChunks: chunksCidade.obterEstatisticas,
+    atualizarCamera,
     entradaDungeon,
     posDungeon,
     atualizar,
