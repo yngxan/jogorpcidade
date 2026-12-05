@@ -981,6 +981,7 @@ function mostrarCardFazenda(hit) {
 
 function abrirTela(novaTela) {
   tela = novaTela;
+  pipeline.cortarBlur(); // troca de cena = corte de câmera (sem motion blur gigante)
   vooAlvo = null;
   abrirOverlayMapa(null);
   mapa.grupo.visible = tela === 'mapa';
@@ -1798,6 +1799,16 @@ if (new URLSearchParams(location.search).has('cinematica') || !cinematicaJaVista
 
 let ultimaFaseRotina = mapa.estado.faseRotina;
 let ultimo = performance.now();
+// Suavização independente do FPS: fração a andar em dt pra chegar perto do alvo na "velocidade" k
+const suave = (k, dt) => 1 - Math.exp(-k * dt);
+// Inércia da câmera no mapa (acelera e desliza ao soltar a tecla)
+const velCamMapa = new THREE.Vector2(0, 0);
+const _alvoTmp = new THREE.Vector3();
+const _vZ = new THREE.Vector3();
+// Distância da fogueira no eixo da câmera (pro heat wave não atravessar paredes)
+function profundidadeVista(x, y, z) {
+  return -_vZ.set(x, y, z).applyMatrix4(camera.matrixWorldInverse).z;
+}
 function loop(agora) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (agora - ultimo) / 1000);
@@ -1830,31 +1841,48 @@ function loop(agora) {
     if (teclas.has('KeyA') || teclas.has('ArrowLeft')) mx -= 1;
     if (teclas.has('KeyD') || teclas.has('ArrowRight')) mx += 1;
 
+    // Movimento com inércia: acelera suave e desliza um pouco ao soltar (sem tranco)
+    let vx = 0, vz = 0;
     if (mx !== 0 || mz !== 0) {
       if (seguindoBoneco) setSeguirBoneco(false);
       vooAlvo = null;
       const len = Math.hypot(mx, mz);
       const dir = projetarNoPlanoCamera(mx / len, mz / len);
       const vel = Math.max(8, camDist * 0.85);
-      camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + dir.x * vel * dt, -42, 42);
-      camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + dir.z * vel * dt, -36, 36);
+      vx = dir.x * vel;
+      vz = dir.z * vel;
+    }
+    const acel = (mx !== 0 || mz !== 0) ? 7 : 5.5;
+    velCamMapa.x += (vx - velCamMapa.x) * suave(acel, dt);
+    velCamMapa.y += (vz - velCamMapa.y) * suave(acel, dt);
+    if (Math.hypot(velCamMapa.x, velCamMapa.y) > 0.02) {
+      camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + velCamMapa.x * dt, -42, 42);
+      camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + velCamMapa.y * dt, -36, 36);
+    }
+    if (mx !== 0 || mz !== 0) {
+      // (já andou acima)
     } else if (seguindoBoneco) {
+      velCamMapa.set(0, 0);
       const posJ = mapa.getPosBonecoJogador();
       if (posJ) {
-        camAlvo.lerp(new THREE.Vector3(posJ.x, 1.05, posJ.z), Math.min(1, dt * 6.0));
+        camAlvo.lerp(_alvoTmp.set(posJ.x, 1.05, posJ.z), suave(6.0, dt));
       }
       if (seguirZoomAlvo) {
-        camDist = THREE.MathUtils.lerp(camDist, seguirZoomAlvo.dist, Math.min(1, dt * 4.5));
-        camPitch = THREE.MathUtils.lerp(camPitch, seguirZoomAlvo.pitch, Math.min(1, dt * 4.5));
+        camDist = THREE.MathUtils.lerp(camDist, seguirZoomAlvo.dist, suave(4.5, dt));
+        camPitch = THREE.MathUtils.lerp(camPitch, seguirZoomAlvo.pitch, suave(4.5, dt));
         if (Math.abs(camDist - seguirZoomAlvo.dist) < 0.05 && Math.abs(camPitch - seguirZoomAlvo.pitch) < 0.01) {
           seguirZoomAlvo = null;
         }
       }
     } else if (vooAlvo) {
-      camAlvo.lerp(new THREE.Vector3(vooAlvo.x, vooAlvo.y, vooAlvo.z), Math.min(1, dt * 4.5));
-      camDist = THREE.MathUtils.lerp(camDist, vooAlvo.dist, Math.min(1, dt * 4.0));
-      camPitch = THREE.MathUtils.lerp(camPitch, vooAlvo.pitch, Math.min(1, dt * 4.0));
+      velCamMapa.set(0, 0);
+      camAlvo.lerp(_alvoTmp.set(vooAlvo.x, vooAlvo.y, vooAlvo.z), suave(4.5, dt));
+      camDist = THREE.MathUtils.lerp(camDist, vooAlvo.dist, suave(4.0, dt));
+      camPitch = THREE.MathUtils.lerp(camPitch, vooAlvo.pitch, suave(4.0, dt));
     }
+    // Foco (miniatura): nítido onde a câmera olha, desfoca bem de leve o longe e o muito perto
+    // (só com a câmera afastada; de perto fica tudo nítido pra ler as placas)
+    pipeline.setDof(0.6 * THREE.MathUtils.smoothstep(camDist, 9, 22), camDist);
   } else {
     const offsetX = (painelAberto && window.innerWidth > 720) ? 0.34 : 0;
     const ativoObj = skinEspecialObj || (morador.estado.classe === 'guerreiro' ? guerreiro : mago);
@@ -1884,7 +1912,7 @@ function loop(agora) {
       petExtraObj.atualizar(dt, t);
     }
 
-    camAlvo.lerp(new THREE.Vector3(ativoObj.root.position.x + offsetX, 1.08, ativoObj.root.position.z), 0.12);
+    camAlvo.lerp(_alvoTmp.set(ativoObj.root.position.x + offsetX, 1.08, ativoObj.root.position.z), suave(7.5, dt));
     ativoObj.atualizar(dt, andando);
     if (escritorioPrefeito.grupo.visible) escritorioPrefeito.atualizar(t);
     else quarto.atualizar(t);
@@ -1897,6 +1925,7 @@ function loop(agora) {
     pipeline.setSol(0.5, 0.5, 0);
     pipeline.setCalor(0, 0, 0, 0, 0);
     pipeline.setCalor(1, 0, 0, 0, 0);
+    pipeline.setDof(0);
   }
 
   atualizarCinematica(dt);
@@ -1926,13 +1955,20 @@ function loop(agora) {
     const sp = paraTela(luz.posDiscoSol);
     const dentro = sp.naFrente ? Math.max(0, 1 - Math.max(Math.abs(sp.x - 0.5), Math.abs(sp.y - 0.5)) * 1.6) : 0;
     pipeline.setSol(sp.x, sp.y, luz.discoSol * Math.min(1, dentro * 2.2));
-    // Calor acima das chamas das escolas
-    mapa.getFogos().forEach((f, i) => {
-      if (i > 1) return;
+    // Calor acima das chamas: as 2 fogueiras mais perto da câmera, com profundidade
+    // (o shader só distorce o que está atrás do fogo → não atravessa parede/casa na frente)
+    camera.updateMatrixWorld();
+    const fogos = mapa.getFogos()
+      .map((f) => ({ f, d: camera.position.distanceTo(_vTela.set(f.x, f.y, f.z)) }))
+      .sort((a, b) => a.d - b.d);
+    for (let i = 0; i < 2; i++) {
+      const it = fogos[i];
+      if (!it) { pipeline.setCalor(i, 0, 0, 0, 0); continue; }
+      const { f, d: dist } = it;
       const fp = paraTela({ x: f.x, y: f.y + 0.4, z: f.z });
-      const dist = camera.position.distanceTo(_vTela.set(f.x, f.y, f.z));
-      pipeline.setCalor(i, fp.x, fp.y, THREE.MathUtils.clamp(2.2 / dist, 0.01, 0.3), fp.naFrente && dist < 45 ? 1 : 0);
-    });
+      const prof = profundidadeVista(f.x, f.y + 0.2, f.z);
+      pipeline.setCalor(i, fp.x, fp.y, THREE.MathUtils.clamp(2.2 / dist, 0.01, 0.3), fp.naFrente && dist < 45 ? 1 : 0, prof);
+    }
   }
 
   pipeline.tick(dt);

@@ -389,6 +389,18 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
       uGrao: { value: opcoes.grao ?? 0.035 },
       uVhs: { value: 0 },
       uBarras: { value: 0 },
+      // ---- Profundidade: heat wave que respeita paredes, motion blur de câmera e foco (DOF) ----
+      tDepth: { value: null },
+      tCena: { value: null }, // cena borrada em 1/4 da resolução (pro desfoque de profundidade)
+      uPerto: { value: 0.1 },
+      uLonge: { value: 160 },
+      uCalorZ: { value: new THREE.Vector2(0, 0) },
+      uInvVP: { value: new THREE.Matrix4() },
+      uPrevVP: { value: new THREE.Matrix4() },
+      uBlur: { value: opcoes.motionBlur ?? 0.55 },
+      uBlurMax: { value: 22 },
+      uDof: { value: 0 },
+      uFoco: { value: 10 },
     },
     vertexShader: VERT_QUAD,
     fragmentShader: `
@@ -412,7 +424,24 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
       uniform float uGrao;
       uniform float uVhs;
       uniform float uBarras;
+      uniform sampler2D tDepth;
+      uniform sampler2D tCena;
+      uniform float uPerto;
+      uniform float uLonge;
+      uniform vec2 uCalorZ;
+      uniform mat4 uInvVP;
+      uniform mat4 uPrevVP;
+      uniform float uBlur;
+      uniform float uBlurMax;
+      uniform float uDof;
+      uniform float uFoco;
       varying vec2 vUv;
+
+      // Profundidade do buffer (0..1) → distância real até a câmera no eixo de visão
+      float zLinear(vec2 p) {
+        float d = texture2D(tDepth, p).x;
+        return uPerto * uLonge / (uLonge - d * (uLonge - uPerto));
+      }
 
       float bayer(vec2 p) {
         int x = int(mod(p.x, 4.0));
@@ -439,13 +468,17 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
           uv -= normalize(d + 1e-5) * banda * uOnda.w * 0.035 * vec2(1.0 / aspecto, 1.0);
         }
 
-        // LIQUID: distorção de calor acima das chamas
+        // LIQUID: distorção de calor acima das chamas.
+        // Só distorce o que está ATRÁS da fogueira (ou na mesma distância): parede/casa na frente fica intacta.
+        float zAqui = zLinear(uv);
         for (int i = 0; i < 2; i++) {
           vec4 q = uCalor[i];
           if (q.w > 0.001) {
             vec2 d = uv - q.xy;
             d.x *= aspecto;
             float m = smoothstep(q.z, q.z * 0.15, length(d * vec2(1.0, 0.55))) * smoothstep(-0.02, 0.05, d.y);
+            float zf = i == 0 ? uCalorZ.x : uCalorZ.y;
+            if (zf > 0.0) m *= smoothstep(zf - 1.2, zf - 0.3, zAqui);
             uv.x += sin(uv.y * 160.0 + uTempo * 9.0) * 0.0022 * m * q.w;
             uv.y += cos(uv.x * 120.0 + uTempo * 7.0) * 0.0012 * m * q.w;
           }
@@ -463,10 +496,43 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
         // SHAKE / CHROMA: aberração cromática radial (pulsa com tremidas e impactos)
         vec2 dir = uvp - 0.5;
         float ab = uAberracao + uVhs * 0.0045;
+
+        // MOTION BLUR de câmera: reprojeta o pixel pro frame anterior e borra ao longo do movimento
+        vec2 vel = vec2(0.0);
+        if (uBlur > 0.001) {
+          float dz = texture2D(tDepth, uvp).x;
+          vec4 w = uInvVP * vec4(uvp * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0);
+          w /= w.w;
+          vec4 pc = uPrevVP * w;
+          vec2 ant = (pc.xy / pc.w) * 0.5 + 0.5;
+          vel = (uvp - ant) * uBlur;
+          float lpx = length(vel * uRes);
+          if (lpx > uBlurMax) vel *= uBlurMax / lpx;
+        }
         vec3 c;
-        c.r = texture2D(tDiffuse, uvp + dir * ab * 2.0).r;
-        c.g = texture2D(tDiffuse, uvp).g;
-        c.b = texture2D(tDiffuse, uvp - dir * ab * 2.0).b;
+        if (length(vel * uRes) > 0.75) {
+          c = vec3(0.0);
+          float j = hash(px + fract(uTempo) * 31.0);
+          for (int i = 0; i < 8; i++) {
+            vec2 st = uvp - vel * ((float(i) + j) / 8.0 - 0.5);
+            c.r += texture2D(tDiffuse, st + dir * ab * 2.0).r;
+            c.g += texture2D(tDiffuse, st).g;
+            c.b += texture2D(tDiffuse, st - dir * ab * 2.0).b;
+          }
+          c /= 8.0;
+        } else {
+          c.r = texture2D(tDiffuse, uvp + dir * ab * 2.0).r;
+          c.g = texture2D(tDiffuse, uvp).g;
+          c.b = texture2D(tDiffuse, uvp - dir * ab * 2.0).b;
+        }
+
+        // DOF (visão/miniatura): fora do foco mistura com a cena borrada
+        if (uDof > 0.001) {
+          float z = zLinear(uvp);
+          float faixa = max(uFoco * 0.3, 3.0);
+          float coc = clamp((abs(z - uFoco) - faixa) / max(uFoco * 1.4, 10.0), 0.0, 1.0);
+          c = mix(c, texture2D(tCena, uv).rgb, coc * uDof);
+        }
 
         // Bloom suave por cima do pixelado (brilho das chamas e cristais)
         c += texture2D(tBloom, uv).rgb * uBloom;
@@ -531,9 +597,12 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     depthWrite: false,
   });
 
+  const U = posMat.uniforms;
   let rt = null;
   let rtA = null;
   let rtB = null;
+  let rtC = null;
+  let rtD = null;
   let baixaW = 960;
   let baixaH = 540;
 
@@ -561,11 +630,21 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     if (rt) rt.dispose();
     if (rtA) rtA.dispose();
     if (rtB) rtB.dispose();
+    if (rtC) rtC.dispose();
+    if (rtD) rtD.dispose();
+    if (rt && rt.depthTexture) rt.depthTexture.dispose();
     rt = criarRT(baixaW, baixaH, false);
+    rt.depthTexture = new THREE.DepthTexture(baixaW, baixaH);
+    rt.depthTexture.type = THREE.UnsignedIntType;
     const bw = Math.max(32, Math.round(baixaW / 4));
     const bh = Math.max(32, Math.round(baixaH / 4));
     rtA = criarRT(bw, bh, true);
     rtB = criarRT(bw, bh, true);
+    rtC = criarRT(bw, bh, true);
+    rtD = criarRT(bw, bh, true);
+    posMat.uniforms.tDepth.value = rt.depthTexture;
+    posMat.uniforms.tCena.value = rtC.texture;
+    temAnterior = false;
     posMat.uniforms.tDiffuse.value = rt.texture;
     posMat.uniforms.tBloom.value = rtA.texture;
     posMat.uniforms.uRes.value.set(baixaW, baixaH);
@@ -579,10 +658,45 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     renderer.render(posCena, posCam);
   }
 
+  // Matrizes do frame anterior pro motion blur
+  const _vp = new THREE.Matrix4();
+  const _posAnt = new THREE.Vector3();
+  let temAnterior = false;
+  let cortar = false;
+  function cortarBlur() { cortar = true; } // chamar em cortes de câmera (troca de cena, teleporte)
+
   function render(cena, camera) {
     if (!rt) return;
     renderer.setRenderTarget(rt);
     renderer.render(cena, camera);
+
+    if (camera.isPerspectiveCamera) {
+      U.uPerto.value = camera.near;
+      U.uLonge.value = camera.far;
+      _vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      U.uInvVP.value.copy(_vp).invert();
+      // Salto grande de câmera = corte: não borra a tela inteira
+      if (!temAnterior || cortar || camera.position.distanceTo(_posAnt) > 6) U.uPrevVP.value.copy(_vp);
+      _posAnt.copy(camera.position);
+      temAnterior = true;
+      cortar = false;
+    }
+
+    if (U.uDof.value > 0.001) {
+      const bw = rtC.width, bh = rtC.height;
+      matBlur.uniforms.tDiffuse.value = rt.texture;
+      matBlur.uniforms.uDir.value.set(1 / bw, 0);
+      passe(matBlur, rtD);
+      matBlur.uniforms.tDiffuse.value = rtD.texture;
+      matBlur.uniforms.uDir.value.set(0, 1 / bh);
+      passe(matBlur, rtC);
+      matBlur.uniforms.tDiffuse.value = rtC.texture;
+      matBlur.uniforms.uDir.value.set(2 / bw, 0);
+      passe(matBlur, rtD);
+      matBlur.uniforms.tDiffuse.value = rtD.texture;
+      matBlur.uniforms.uDir.value.set(0, 2 / bh);
+      passe(matBlur, rtC);
+    }
 
     if (posMat.uniforms.uBloom.value > 0.001) {
       matBrilho.uniforms.tDiffuse.value = rt.texture;
@@ -600,6 +714,7 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     }
 
     passe(posMat, null);
+    if (camera.isPerspectiveCamera) U.uPrevVP.value.copy(_vp);
   }
 
   // ---------- Controles de pós-processo ----------
@@ -613,7 +728,6 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
   function getAltura() { return baixaH; }
 
   // ---------- FX de tela com decaimento automático ----------
-  const U = posMat.uniforms;
   let aberracaoBase = 0.0012;
   let pulsoAberracao = 0;
   function tick(dt) {
@@ -636,7 +750,16 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
   function chroma(v) { pulsoAberracao = Math.max(pulsoAberracao, v); }
   function setAberracaoBase(v) { aberracaoBase = v; }
   function setSol(x, y, intensidade) { U.uSol.value.set(x, y, intensidade); }
-  function setCalor(i, x, y, raio, forca) { U.uCalor.value[i].set(x, y, raio, forca); }
+  // prof = distância da fogueira no eixo da câmera (0 = ignora profundidade, comportamento antigo)
+  function setCalor(i, x, y, raio, forca, prof = 0) {
+    U.uCalor.value[i].set(x, y, raio, forca);
+    if (i === 0) U.uCalorZ.value.x = prof; else U.uCalorZ.value.y = prof;
+  }
+  function setMotionBlur(v) { U.uBlur.value = v; }
+  function setDof(intensidade, foco) {
+    U.uDof.value = intensidade;
+    if (foco !== undefined) U.uFoco.value = Math.max(0.5, foco);
+  }
   function setBarras(v) { U.uBarras.value = v; }
   function getBarras() { return U.uBarras.value; }
   function setCRT(scan, grao, vhs) {
@@ -648,5 +771,6 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
   return {
     resize, render, setBloom, setVinheta, setGrade, setSaturacao, getAltura,
     tick, flash, onda, chroma, setAberracaoBase, setSol, setCalor, setBarras, getBarras, setCRT,
+    setMotionBlur, setDof, cortarBlur,
   };
 }
