@@ -11,8 +11,21 @@ const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : pat
 const ESTADO_FILE = path.join(DATA_DIR, 'estado.json');
 const MAX_CHATS_CANAL = 80;
 const MAX_TEXTO_CHAT = 140;
-const BOSS_HP_MAX = 1000;
+const BOSS_HP_MAX = 2200;
+const ARANHA_HP_MAX = 4800;
 const BOSS_RESPAWN_MS = 3000;
+const RECURSOS_DEMANDA = ['comida', 'madeira', 'minerio', 'defesa'];
+const TRABALHO_RECURSO = {
+  fazendeiro: 'comida',
+  lenhador: 'madeira',
+  mineiro: 'minerio',
+  ferreiro: 'minerio',
+  guarda: 'defesa',
+  cacador: 'comida',
+  mercador: 'comida',
+  navegador: 'madeira',
+  alquimista: 'defesa',
+};
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -220,8 +233,8 @@ function normalizarChatMsg(raw, fallbackFaccao = 'solaris') {
   };
 }
 
-function normalizarBoss(raw) {
-  const hpMax = Math.max(100, Math.min(100000, Math.round(Number(raw?.hpMax) || BOSS_HP_MAX)));
+function normalizarSubBoss(raw, defaultMax) {
+  const hpMax = Math.max(100, Math.min(200000, Math.round(Number(raw?.hpMax) || defaultMax)));
   let hp = Number(raw?.hp);
   if (!Number.isFinite(hp) || hp <= 0) hp = hpMax;
   hp = Math.max(0, Math.min(hpMax, Math.round(hp)));
@@ -230,6 +243,66 @@ function normalizarBoss(raw) {
     hpMax,
     derrotas: Math.max(0, Math.floor(Number(raw?.derrotas) || 0)),
     ultimoMatador: raw?.ultimoMatador ? normalizarArroba(raw.ultimoMatador) : null,
+  };
+}
+
+function normalizarBoss(raw) {
+  const lichRaw = raw?.lich || (raw && raw.hpMax !== 1000 ? raw : null);
+  const lich = normalizarSubBoss(lichRaw, BOSS_HP_MAX);
+  const aranha = normalizarSubBoss(raw?.aranha, ARANHA_HP_MAX);
+  return {
+    hp: lich.hp,
+    hpMax: lich.hpMax,
+    derrotas: lich.derrotas,
+    ultimoMatador: lich.ultimoMatador,
+    lich,
+    aranha,
+  };
+}
+
+function recalcularDemandaFaccao(fac) {
+  const estoques = {};
+  const multiplicadores = {};
+  let melhorRec = 'madeira';
+  let melhorMult = 0;
+
+  for (const r of RECURSOS_DEMANDA) {
+    const est = Math.max(0, Math.min(150, Math.round(Number(fac?.estoques?.[r] ?? 50))));
+    estoques[r] = est;
+    const rawMult = 1.0 + (50 - est) / 62.5;
+    const mult = Math.round(Math.max(0.65, Math.min(1.80, rawMult)) * 100) / 100;
+    multiplicadores[r] = mult;
+    if (mult > melhorMult) {
+      melhorMult = mult;
+      melhorRec = r;
+    }
+  }
+
+  const pct = Math.round((melhorMult - 1) * 100);
+  const textos = {
+    comida: `🌾 Fome na cidade! Fazendeiro/Caçador +${pct}%`,
+    madeira: `🪵 Obra do Porto! Lenhador/Navegador +${pct}%`,
+    minerio: `⛏ Forja aquecida! Mineiro/Ferreiro +${pct}%`,
+    defesa: `🛡 Alerta na Muralha! Guarda/Alquimista +${pct}%`,
+  };
+  const destaque = pct >= 10
+    ? textos[melhorRec]
+    : '⚖ Estoques equilibrados · Preços normais';
+
+  return { estoques, multiplicadores, destaque };
+}
+
+function normalizarDemanda(raw) {
+  const padraoSol = {
+    estoques: { comida: 50, madeira: 30, minerio: 50, defesa: 50 },
+  };
+  const padraoUmb = {
+    estoques: { comida: 50, madeira: 50, minerio: 32, defesa: 50 },
+  };
+  return {
+    solaris: recalcularDemandaFaccao(raw?.solaris || padraoSol),
+    umbra: recalcularDemandaFaccao(raw?.umbra || padraoUmb),
+    atualizadoEm: Number(raw?.atualizadoEm) || Date.now(),
   };
 }
 
@@ -285,6 +358,7 @@ function carregarEstadoDisco() {
     obras: normalizarObras(null),
     placar: { solaris: 0, umbra: 0 },
     guerra: normalizarGuerra(null),
+    demanda: normalizarDemanda(null),
     atualizadoEm: Date.now(),
   };
 
@@ -323,6 +397,7 @@ function carregarEstadoDisco() {
       obras: normalizarObras(parsed.obras),
       placar: normalizarPlacar(parsed.placar, moradores),
       guerra: normalizarGuerra(parsed.guerra),
+      demanda: normalizarDemanda(parsed.demanda),
       atualizadoEm: Number(parsed.atualizadoEm) || Date.now(),
     };
   } catch (err) {
@@ -333,7 +408,8 @@ function carregarEstadoDisco() {
 
 const estado = carregarEstadoDisco();
 let saveTimer = null;
-let bossRespawnTimer = null;
+const bossRespawnTimers = { lich: null, aranha: null };
+let demandaCicloTick = 0;
 let salvando = false;
 let salvarNovamente = false;
 
@@ -516,6 +592,7 @@ const server = http.createServer((req, res) => {
       online,
       boss: { ...estado.boss },
       obras: { ...estado.obras },
+      demanda: estado.demanda,
       chats: {
         global: estado.chats.global.slice(-30),
         solaris: estado.chats.solaris.slice(-30),
@@ -592,6 +669,7 @@ wss.on('connection', (cliente) => {
     totalMoradores: placarInicial.total,
     boss: { ...estado.boss },
     obras: { ...estado.obras },
+    demanda: estado.demanda,
     chats: {
       global: estado.chats.global,
     },
@@ -646,6 +724,11 @@ wss.on('connection', (cliente) => {
       cliente.send({
         tipo: 'obras_estado',
         obras: { ...estado.obras },
+      });
+
+      cliente.send({
+        tipo: 'demanda_estado',
+        demanda: estado.demanda,
       });
 
       emitirPresenca('entrou', arroba);
@@ -721,8 +804,10 @@ wss.on('connection', (cliente) => {
     }
 
     if (msg.tipo === 'boss_ataque') {
-      if (estado.boss.hp <= 0) {
-        cliente.send({ tipo: 'boss_estado', boss: { ...estado.boss } });
+      const bossId = msg.bossId === 'aranha' || Number(msg.andar) === 2 ? 'aranha' : 'lich';
+      const alvoBoss = estado.boss[bossId] || estado.boss.lich;
+      if (alvoBoss.hp <= 0) {
+        cliente.send({ tipo: 'boss_estado', bossId, boss: { ...estado.boss } });
         return;
       }
       const danoRaw = Number(msg.dano);
@@ -733,11 +818,16 @@ wss.on('connection', (cliente) => {
       const faccao = msg.faccao === 'umbra' ? 'umbra' : (msg.faccao === 'solaris' ? 'solaris' : (sessao?.faccao || 'solaris'));
       const skill = String(msg.skill || 'corte').slice(0, 20);
 
-      estado.boss.hp = Math.max(0, estado.boss.hp - dano);
+      alvoBoss.hp = Math.max(0, alvoBoss.hp - dano);
+      if (bossId === 'lich') {
+        estado.boss.hp = alvoBoss.hp;
+        estado.boss.hpMax = alvoBoss.hpMax;
+      }
       agendarSalvar();
 
       wss.broadcast({
         tipo: 'boss_estado',
+        bossId,
         boss: { ...estado.boss },
         atacante: arroba,
         faccao,
@@ -745,14 +835,19 @@ wss.on('connection', (cliente) => {
         dano,
       });
 
-      if (estado.boss.hp <= 0) {
-        estado.boss.derrotas += 1;
-        estado.boss.ultimoMatador = arroba;
-        somarPontosCla(arroba, faccao, 50);
+      if (alvoBoss.hp <= 0) {
+        alvoBoss.derrotas += 1;
+        alvoBoss.ultimoMatador = arroba;
+        if (bossId === 'lich') {
+          estado.boss.derrotas = alvoBoss.derrotas;
+          estado.boss.ultimoMatador = arroba;
+        }
+        somarPontosCla(arroba, faccao, bossId === 'aranha' ? 120 : 50);
         agendarSalvar();
 
         wss.broadcast({
           tipo: 'boss_derrotado',
+          bossId,
           boss: { ...estado.boss },
           matador: arroba,
           faccao,
@@ -765,19 +860,47 @@ wss.on('connection', (cliente) => {
           topMvps: calcularTopMvps(3),
         });
 
-        if (bossRespawnTimer) clearTimeout(bossRespawnTimer);
-        bossRespawnTimer = setTimeout(() => {
-          bossRespawnTimer = null;
-          estado.boss.hp = estado.boss.hpMax;
+        if (bossRespawnTimers[bossId]) clearTimeout(bossRespawnTimers[bossId]);
+        bossRespawnTimers[bossId] = setTimeout(() => {
+          bossRespawnTimers[bossId] = null;
+          alvoBoss.hp = alvoBoss.hpMax;
+          if (bossId === 'lich') estado.boss.hp = alvoBoss.hp;
           agendarSalvar();
           wss.broadcast({
             tipo: 'boss_estado',
+            bossId,
             boss: { ...estado.boss },
             respawn: true,
           });
         }, BOSS_RESPAWN_MS);
-        bossRespawnTimer.unref?.();
+        bossRespawnTimers[bossId].unref?.();
       }
+      return;
+    }
+
+    if (msg.tipo === 'trabalho_feito') {
+      const sessao = sessoes.get(cliente);
+      const faccao = msg.faccao === 'umbra' ? 'umbra' : (msg.faccao === 'solaris' ? 'solaris' : (sessao?.faccao || 'solaris'));
+      const trabalho = String(msg.trabalho || 'fazendeiro').toLowerCase().slice(0, 24);
+      let recurso = RECURSOS_DEMANDA.includes(msg.recurso) ? msg.recurso : (TRABALHO_RECURSO[trabalho] || 'comida');
+      if (trabalho === 'mercador') {
+        const mults = estado.demanda[faccao]?.multiplicadores || {};
+        recurso = RECURSOS_DEMANDA.reduce((best, r) => ((mults[r] || 1) > (mults[best] || 1) ? r : best), 'comida');
+      }
+      const facObj = estado.demanda[faccao] || recalcularDemandaFaccao(null);
+      facObj.estoques[recurso] = Math.min(150, (facObj.estoques[recurso] || 0) + 7);
+      estado.demanda[faccao] = recalcularDemandaFaccao(facObj);
+      estado.demanda.atualizadoEm = Date.now();
+      agendarSalvar();
+
+      wss.broadcast({
+        tipo: 'demanda_estado',
+        demanda: estado.demanda,
+        faccao,
+        recurso,
+        trabalho,
+        autor: sessao?.arroba || null,
+      });
       return;
     }
 
@@ -852,14 +975,36 @@ wss.on('connection', (cliente) => {
   });
 });
 
+const demandaTimer = setInterval(() => {
+  demandaCicloTick = (demandaCicloTick + 1) % RECURSOS_DEMANDA.length;
+  const focoSol = RECURSOS_DEMANDA[demandaCicloTick];
+  const focoUmb = RECURSOS_DEMANDA[(demandaCicloTick + 2) % RECURSOS_DEMANDA.length];
+
+  for (const [fac, foco] of [['solaris', focoSol], ['umbra', focoUmb]]) {
+    const obj = estado.demanda[fac] || recalcularDemandaFaccao(null);
+    for (const r of RECURSOS_DEMANDA) {
+      const consumo = r === foco ? 10 : 3;
+      obj.estoques[r] = Math.max(8, (obj.estoques[r] || 50) - consumo);
+    }
+    estado.demanda[fac] = recalcularDemandaFaccao(obj);
+  }
+  estado.demanda.atualizadoEm = Date.now();
+  agendarSalvar();
+  wss.broadcast({ tipo: 'demanda_estado', demanda: estado.demanda });
+}, 60000);
+demandaTimer.unref?.();
+
 function encerrarLimpo() {
+  clearInterval(demandaTimer);
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  if (bossRespawnTimer) {
-    clearTimeout(bossRespawnTimer);
-    bossRespawnTimer = null;
+  for (const k of ['lich', 'aranha']) {
+    if (bossRespawnTimers[k]) {
+      clearTimeout(bossRespawnTimers[k]);
+      bossRespawnTimers[k] = null;
+    }
   }
   try {
     escreverEstadoAtomicoSync();

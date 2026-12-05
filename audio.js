@@ -1060,4 +1060,33 @@ export const sfx = {
       oscEnv(1046.5 * p, 1046.5 * p, 0.42, { wave: 'sine', vol: 0.1, delay: dAcorde + 0.06, eco: true });
     }
   },
+
+  forjarArma(nivel = 1) {
+    const nv = Math.max(1, Math.min(10, Number(nivel) || 1));
+    const p = pitchVar(0.03);
+    const brilhoEscala = 1 + (nv - 1) * 0.045; // sobe suavemente do +1 até o +10
+
+    // Martelada clara na bigorna
+    oscEnv(205 * p, 72 * p, 0.09, { wave: 'triangle', vol: 0.25 });
+    noiseEnv(0.065, { tipo: 'bandpass', freqIni: 3400 * p, freqFim: 1100 * p, q: 2.2, vol: 0.24 });
+
+    // Ressonância metálica aguda de bigorna (parciais inarmônicas)
+    oscEnv(1480 * p * brilhoEscala, 1465 * p * brilhoEscala, 0.36, { wave: 'sine', vol: 0.14, eco: true });
+    oscEnv(2290 * p * brilhoEscala, 2265 * p * brilhoEscala, 0.28, { wave: 'triangle', vol: 0.09, eco: true });
+    oscEnv(3240 * p, 3200 * p, 0.18, { wave: 'sine', vol: 0.055, eco: true });
+
+    // Brilho chiptune ascendente proporcional ao nível (+1..+10)
+    const notas = [587.33, 739.99, 880.0, 1174.66, 1479.98];
+    const qtd = Math.min(notas.length, 2 + Math.floor((nv - 1) / 2.5));
+    for (let i = 0; i < qtd; i++) {
+      const f = notas[i] * p * (nv >= 8 ? 1.122 : 1);
+      oscEnv(f, f, 0.16, {
+        wave: 'square',
+        vol: 0.08 + nv * 0.004,
+        delay: 0.12 + i * 0.048,
+        cutoff: 4200 + nv * 160,
+        eco: true,
+      });
+    }
+  },
 };

@@ -115,6 +115,7 @@ export function criarClienteRede() {
   let topMvpsAtual = [];
   let bossAtual = null;
   let obrasAtual = null;
+  let demandaAtual = null;
   let totalMoradores = 0;
   let onlineCount = 0;
 
@@ -224,12 +225,14 @@ export function criarClienteRede() {
         if (Array.isArray(msg.topMvps)) topMvpsAtual = msg.topMvps;
         if (msg.boss) bossAtual = msg.boss;
         if (msg.obras) obrasAtual = msg.obras;
+        if (msg.demanda) demandaAtual = msg.demanda;
         if (typeof msg.totalMoradores === 'number') totalMoradores = msg.totalMoradores;
         if (typeof msg.onlineCount === 'number') onlineCount = msg.onlineCount;
         emitir('presenca', { online: Array.from(onlineMap.values()), placar: placarAtual });
         if (placarAtual) emitir('placar_estado', { placar: placarAtual, topMvps: topMvpsAtual });
         if (bossAtual) emitir('boss_estado', { boss: bossAtual });
         if (obrasAtual) emitir('obras_estado', { obras: obrasAtual });
+        if (demandaAtual) emitir('demanda_estado', { demanda: demandaAtual });
         if (msg.chats?.global) {
           emitir('historico_chat', { global: msg.chats.global, cla: [] });
         }
@@ -300,6 +303,7 @@ export function criarClienteRede() {
       if (msg.tipo === 'boss_estado' && msg.boss) {
         bossAtual = msg.boss;
         emitir('boss_estado', {
+          bossId: msg.bossId || 'lich',
           boss: msg.boss,
           atacante: msg.atacante,
           faccao: msg.faccao,
@@ -313,6 +317,7 @@ export function criarClienteRede() {
       if (msg.tipo === 'boss_derrotado' && msg.boss) {
         bossAtual = msg.boss;
         emitir('boss_derrotado', {
+          bossId: msg.bossId || 'lich',
           boss: msg.boss,
           matador: msg.matador,
           faccao: msg.faccao,
@@ -328,6 +333,18 @@ export function criarClienteRede() {
           obras: msg.obras,
           faccao: msg.faccao,
           valor: msg.valor,
+          autor: msg.autor,
+        });
+        return;
+      }
+
+      if (msg.tipo === 'demanda_estado' && msg.demanda) {
+        demandaAtual = msg.demanda;
+        emitir('demanda_estado', {
+          demanda: msg.demanda,
+          faccao: msg.faccao,
+          recurso: msg.recurso,
+          trabalho: msg.trabalho,
           autor: msg.autor,
         });
         return;
@@ -420,13 +437,15 @@ export function criarClienteRede() {
     });
   }
 
-  function enviarAtaqueBoss({ dano, skill, arroba, faccao } = {}) {
+  function enviarAtaqueBoss({ dano, skill, arroba, faccao, bossId, andar } = {}) {
     const d = Math.max(1, Math.min(300, Math.round(Number(dano) || 0)));
     if (!d) return false;
     return enviarPacote({
       tipo: 'boss_ataque',
       dano: d,
       skill: String(skill || 'corte'),
+      bossId: bossId || (Number(andar) === 2 ? 'aranha' : 'lich'),
+      andar: Number(andar) || (bossId === 'aranha' ? 2 : 1),
       arroba: arroba || jogadorAtual?.arroba || '@morador',
       faccao: faccao === 'umbra' ? 'umbra' : (jogadorAtual?.faccao || 'solaris'),
     });
@@ -461,6 +480,16 @@ export function criarClienteRede() {
     });
   }
 
+  function enviarTrabalhoFeito({ faccao, trabalho, recurso, ouro } = {}) {
+    return enviarPacote({
+      tipo: 'trabalho_feito',
+      faccao: faccao === 'umbra' ? 'umbra' : (jogadorAtual?.faccao || 'solaris'),
+      trabalho: String(trabalho || 'fazendeiro'),
+      recurso: recurso || undefined,
+      ouro: Math.max(0, Math.round(Number(ouro) || 0)),
+    });
+  }
+
   function onEvento(cb) {
     if (typeof cb !== 'function') return () => {};
     ouvintes.add(cb);
@@ -477,6 +506,7 @@ export function criarClienteRede() {
       topMvps: topMvpsAtual,
       boss: bossAtual,
       obras: obrasAtual,
+      demanda: demandaAtual,
       totalMoradores,
       url,
     };
@@ -490,6 +520,7 @@ export function criarClienteRede() {
     enviarContribuicaoObra,
     enviarPontosCla,
     enviarResolverGuerra,
+    enviarTrabalhoFeito,
     onEvento,
     status,
   };

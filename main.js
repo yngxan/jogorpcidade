@@ -7,7 +7,7 @@ import { criarSkin, criarPet, criarBossLich, criarBossAranha } from './skins3d.j
 import { criarArenaDungeon } from './dungeon3d.js';
 import { criarVFX3D } from './vfx3d.js';
 import {
-  TRABALHOS, NOMES_CASAS,
+  EMPREGOS, TRABALHOS, NOMES_CASAS,
   criarMoradorEstado, desenharCarteiraCanvas, baixarCardStories, getObrasLocal, setObrasLocal,
 } from './economia.js';
 import { dadosMoradorDeterministico } from './layoutIlha.js';
@@ -614,6 +614,11 @@ net.onEvento((ev) => {
         semRespawnLocal: true,
       });
     }
+    return;
+  }
+  if ((ev.tipo === 'demanda_estado' || ev.tipo === 'boas_vindas') && ev.demanda) {
+    morador.setDemandaCidade(ev.demanda);
+    atualizarHudGeral();
     return;
   }
   if (ev.tipo === 'obras_estado' && ev.obras) {
@@ -1584,21 +1589,67 @@ function atualizarHudGeral() {
   atualizarBotoesAcaoRotina();
   atualizarPilulaRotina();
 
+  const elDemanda = document.getElementById('demanda-banner');
+  if (elDemanda) {
+    elDemanda.textContent = `📈 Em alta: ${morador.getDestaqueDemanda(e.faccao)}`;
+  }
+
   const lista = document.getElementById('lista-trabalhos');
   if (lista) {
     lista.innerHTML = '';
-    for (const t of TRABALHOS) {
+    const nivelCidadeDaFaccao = e.faccao === 'umbra'
+      ? (infoInfra.nvUmbra || infoInfra.nvPrefeitura || 1)
+      : (infoInfra.nvSolaris || infoInfra.nvPrefeitura || 1);
+    const multObra = morador.temBonusObra() ? 1.15 : 1.0;
+    for (const t of EMPREGOS) {
+      const reqCidade = Number(t.nivelCidadeMin) || 1;
+      const bloqueado = nivelCidadeDaFaccao < reqCidade;
+      const mult = morador.getMultiplicadorEmprego(t.id, e.faccao);
       const b = document.createElement('button');
-      b.className = 'trab-btn' + (t.id === e.trabalho ? ' ativo' : '');
-      const g = Math.round(t.ouroBase * (1 + (e.nivelOficina - 1) * 0.5) * bonusNv.ouroXp);
-      b.innerHTML = `<span>${t.nome}</span><span style="color:#e8c97e;">+${g}</span>`;
-      b.addEventListener('click', () => {
-        morador.setTrabalho(t.id);
-        toastEco(`Trabalho: ${t.nome}`);
-        sincronizarBonecoMapa();
-        atualizarHudGeral();
-      });
+      b.className = 'trab-btn' + (t.id === e.trabalho && !bloqueado ? ' ativo' : '') + (bloqueado ? ' bloqueado' : '');
+      b.disabled = bloqueado;
+      const g = Math.round(t.ouroBase * (1 + (e.nivelOficina - 1) * 0.5) * bonusNv.ouroXp * multObra * mult);
+      let badgeHtml = '';
+      if (mult > 1.05) {
+        badgeHtml = `<span class="dem-badge alta">+${Math.round((mult - 1) * 100)}%</span>`;
+      } else if (mult < 0.95) {
+        badgeHtml = `<span class="dem-badge baixa">-${Math.round((1 - mult) * 100)}%</span>`;
+      }
+      const dirHtml = bloqueado
+        ? `<span class="trab-lock">🔒 Nv.${reqCidade}</span>`
+        : `<span style="color:#e8c97e;">+${g}</span>`;
+      b.innerHTML = `<span>${t.nome}</span><span class="trab-meta">${badgeHtml}${dirHtml}</span>`;
+      if (!bloqueado) {
+        b.addEventListener('click', () => {
+          morador.setTrabalho(t.id);
+          toastEco(`Trabalho: ${t.nome}`);
+          sincronizarBonecoMapa();
+          atualizarHudGeral();
+        });
+      }
       lista.appendChild(b);
+    }
+  }
+
+  const forjaNv = Math.max(0, Math.min(10, Math.floor(Number(e.forjaNivel) || 0)));
+  const elForjaNv = document.getElementById('forja-nivel-badge');
+  const elForjaBonus = document.getElementById('forja-bonus-txt');
+  const btnForjar = document.getElementById('btn-forjar-arma');
+  if (elForjaNv) elForjaNv.textContent = `Arma +${forjaNv}`;
+  if (elForjaBonus) {
+    const pctAtual = forjaNv * 12;
+    elForjaBonus.textContent = forjaNv >= 10
+      ? `+${pctAtual}% Dano na Dungeon · Forja Máxima!`
+      : `+${pctAtual}% Dano na Dungeon`;
+  }
+  if (btnForjar) {
+    if (forjaNv >= 10) {
+      btnForjar.textContent = '✨ MAX +10';
+      btnForjar.disabled = true;
+    } else {
+      const custoF = morador.custoForja(forjaNv);
+      btnForjar.textContent = `⚒ Forjar +${forjaNv + 1} (-${custoF} Ouro · +12% Dano)`;
+      btnForjar.disabled = false;
     }
   }
   renderizarChat();
@@ -1849,6 +1900,14 @@ function executarTrabalhoFazenda() {
   vfxAtual().moedas(posEfeito());
   pipeline.flash(0xffc040, 0.12);
   tremer(0.12);
+  if (net.status().estado === 'online') {
+    net.enviarTrabalhoFeito({
+      faccao: morador.estado.faccao,
+      trabalho: res.trabalho,
+      recurso: res.recurso,
+      ouro: ganho,
+    });
+  }
   missoes.registrarProgresso('trabalhar', 1);
   atualizarHudGeral();
   concluirTutorial();
@@ -3404,6 +3463,29 @@ document.getElementById('btn-up-oficina')?.addEventListener('click', () => {
     toastEco(`Precisa de ${morador.custoOficina()} Ouro.`);
   }
   atualizarHudGeral();
+});
+
+document.getElementById('btn-forjar-arma')?.addEventListener('click', () => {
+  const res = morador.forjarArma();
+  if (res.ok) {
+    const nivel = res.forjaNivel;
+    sfx.forjarArma?.(nivel);
+    toastEco(`⚒ Arma forjada para +${nivel}! (+${nivel * 12}% Dano na Dungeon)`);
+    mostrarPopupFlutuante(`⚒ ARMA FORJADA PARA +${nivel}!`, '#ffae52');
+    vfxAtual().colunaNivel?.(posEfeito());
+    pipeline.flash(0xffae52, 0.25);
+    tremer(0.18);
+    window.dispatchEvent(new CustomEvent('reinos:forja', { detail: { nivel } }));
+    if (redeIniciada) sincronizarRede({ imediato: true });
+  } else if (res.motivo === 'maximo') {
+    sfx.bloqueado?.();
+    toastEco('✨ Sua arma já está no nível máximo +10!');
+  } else {
+    sfx.bloqueado?.();
+    toastEco(`Precisa de ${res.custo} Ouro para forjar +${res.forjaNivel + 1}.`);
+  }
+  atualizarHudGeral();
+  atualizarHudDungeon();
 });
 
 document.getElementById('btn-up-casa')?.addEventListener('click', () => {

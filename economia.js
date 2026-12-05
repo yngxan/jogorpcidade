@@ -1,12 +1,76 @@
 // Economia, Lotes/Vaguinhas, Evolução da Casa, Persistência de Avatar e Carteira PNG
 
-export const TRABALHOS = [
-  { id: 'fazendeiro', nome: 'Fazendeiro', desc: 'Colhe trigo fora da muralha', ouroBase: 14 },
-  { id: 'lenhador', nome: 'Lenhador', desc: 'Corta madeira na borda da mata', ouroBase: 16 },
-  { id: 'mineiro', nome: 'Mineiro', desc: 'Extrai ferro e cristal pro clã', ouroBase: 18 },
-  { id: 'ferreiro', nome: 'Ferreiro / Alquimista', desc: 'Forja armas e poções de guerra', ouroBase: 22 },
-  { id: 'guarda', nome: 'Guarda da Muralha', desc: 'Patrulha a fronteira central', ouroBase: 20 },
+export const EMPREGOS = [
+  { id: 'fazendeiro', nome: 'Fazendeiro', desc: 'Colhe trigo fora da muralha', ouroBase: 14, recurso: 'comida', nivelCidadeMin: 1 },
+  { id: 'lenhador', nome: 'Lenhador', desc: 'Corta madeira na borda da mata', ouroBase: 16, recurso: 'madeira', nivelCidadeMin: 1 },
+  { id: 'mineiro', nome: 'Mineiro', desc: 'Extrai ferro e cristal pro clã', ouroBase: 18, recurso: 'minerio', nivelCidadeMin: 1 },
+  { id: 'ferreiro', nome: 'Ferreiro / Alquimista', desc: 'Forja armas e poções de guerra', ouroBase: 22, recurso: 'minerio', nivelCidadeMin: 1 },
+  { id: 'guarda', nome: 'Guarda da Muralha', desc: 'Patrulha a fronteira central', ouroBase: 20, recurso: 'defesa', nivelCidadeMin: 1 },
+  { id: 'cacador', nome: '🏹 Caçador', desc: 'Abate feras na orla da floresta', ouroBase: 24, recurso: 'comida', nivelCidadeMin: 2 },
+  { id: 'mercador', nome: '⚖ Mercador', desc: 'Negocia no item mais escasso', ouroBase: 28, recurso: 'comida', nivelCidadeMin: 3, usaMaiorDemanda: true },
+  { id: 'navegador', nome: '⛵ Navegador', desc: 'Rotas marítimas pelos píeres', ouroBase: 34, recurso: 'madeira', nivelCidadeMin: 4 },
+  { id: 'alquimista', nome: '⚗ Alquimista', desc: 'Elixires e defesa arcana da cidade', ouroBase: 38, recurso: 'defesa', nivelCidadeMin: 5 },
 ];
+
+export const TRABALHOS = EMPREGOS;
+
+export function metaObraPorNivel(nv = 1) {
+  return Math.round(100 * Math.pow(2.2, Math.max(0, (Number(nv) || 1) - 1)));
+}
+
+const DEMANDA_PADRAO = () => ({
+  solaris: {
+    estoques: { comida: 50, madeira: 30, minerio: 50, defesa: 50 },
+    multiplicadores: { comida: 1.0, madeira: 1.32, minerio: 1.0, defesa: 1.0 },
+    destaque: '🪵 Obra do Porto! Lenhador/Navegador +32%',
+  },
+  umbra: {
+    estoques: { comida: 50, madeira: 50, minerio: 32, defesa: 50 },
+    multiplicadores: { comida: 1.0, madeira: 1.0, minerio: 1.29, defesa: 1.0 },
+    destaque: '⛏ Forja aquecida! Mineiro/Ferreiro +29%',
+  },
+});
+
+let demandaCidadeEstado = DEMANDA_PADRAO();
+
+export function setDemandaCidade(demanda) {
+  if (!demanda || typeof demanda !== 'object') return demandaCidadeEstado;
+  const base = DEMANDA_PADRAO();
+  for (const fac of ['solaris', 'umbra']) {
+    if (demanda[fac] && typeof demanda[fac] === 'object') {
+      base[fac] = {
+        estoques: { ...base[fac].estoques, ...(demanda[fac].estoques || {}) },
+        multiplicadores: { ...base[fac].multiplicadores, ...(demanda[fac].multiplicadores || {}) },
+        destaque: String(demanda[fac].destaque || base[fac].destaque),
+      };
+    }
+  }
+  demandaCidadeEstado = base;
+  return demandaCidadeEstado;
+}
+
+export function getDemandaCidade() {
+  return demandaCidadeEstado;
+}
+
+export function getMultiplicadorEmprego(idEmprego, faccao = 'solaris') {
+  const emp = EMPREGOS.find((t) => t.id === idEmprego) || EMPREGOS[0];
+  const fac = faccao === 'umbra' ? 'umbra' : 'solaris';
+  const mults = demandaCidadeEstado[fac]?.multiplicadores || {};
+  let mult = 1.0;
+  if (emp.usaMaiorDemanda) {
+    const vals = Object.values(mults).map(Number).filter(Number.isFinite);
+    mult = vals.length > 0 ? Math.max(...vals) : 1.0;
+  } else {
+    mult = Number(mults[emp.recurso] ?? 1.0);
+  }
+  return Math.round(Math.max(0.65, Math.min(1.80, mult)) * 100) / 100;
+}
+
+export function getDestaqueDemanda(faccao = 'solaris') {
+  const fac = faccao === 'umbra' ? 'umbra' : 'solaris';
+  return demandaCidadeEstado[fac]?.destaque || '⚖ Estoques equilibrados · Preços normais';
+}
 
 export const NOMES_CASAS = ['Cabana Simples', 'Casa de Pedra', 'Mini-Torre Nobre'];
 
@@ -117,6 +181,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     nivelEstudo: 1,
     nivelOficina: 1,
     nivelCasa: 1, // 1 = Cabana, 2 = Casa de Pedra, 3 = Mini-Torre
+    forjaNivel: 0, // 0..10 (+12% dano por nível)
     pontosCla: 0,
     pin: null,
     avatar: padraoAvatar(),
@@ -146,6 +211,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
           : estado.energiaMax;
         estado.ultimoTickTs = Number(d.ultimoTickTs) || Date.now();
         estado.foco = FOCOS_ROTINA.includes(d.foco) ? d.foco : 'auto';
+        estado.forjaNivel = Math.max(0, Math.min(10, Math.floor(Number(d.forjaNivel) || 0)));
         estado.avatar = Object.assign(padraoAvatar(), d.avatar || {});
         return estado;
       }
@@ -163,6 +229,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     estado.nivelEstudo = 1;
     estado.nivelOficina = 1;
     estado.nivelCasa = 1;
+    estado.forjaNivel = 0;
     estado.pontosCla = 0;
     estado.pin = null;
     estado.avatar = padraoAvatar();
@@ -182,8 +249,10 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
   function getBonusNivel(nv = estado.nivel) {
     const nivel = Math.max(1, Math.min(10, Number(nv) || 1));
     const ouroXp = nivel >= 9 ? 1.5 : nivel >= 5 ? 1.25 : nivel >= 2 ? 1.1 : 1.0;
-    const dano = nivel >= 10 ? 2.0 : nivel >= 3 ? 1.15 : 1.0;
-    return { nivel, ouroXp, dano };
+    const danoBase = nivel >= 10 ? 2.0 : nivel >= 3 ? 1.15 : 1.0;
+    const forja = Math.max(0, Math.min(10, Number(estado.forjaNivel) || 0));
+    const dano = Math.round(danoBase * (1 + forja * 0.12) * 100) / 100;
+    return { nivel, ouroXp, dano, forjaNivel: forja };
   }
 
   function temBonusObra() {
@@ -192,9 +261,10 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
   }
 
   function ganhoTrabalho() {
-    const t = TRABALHOS.find((x) => x.id === estado.trabalho) || TRABALHOS[0];
+    const t = EMPREGOS.find((x) => x.id === estado.trabalho) || EMPREGOS[0];
     const multObra = temBonusObra() ? 1.15 : 1.0;
-    return Math.round(t.ouroBase * (1 + (estado.nivelOficina - 1) * 0.5) * getBonusNivel().ouroXp * multObra);
+    const multDemanda = getMultiplicadorEmprego(t.id, estado.faccao);
+    return Math.round(t.ouroBase * (1 + (estado.nivelOficina - 1) * 0.5) * getBonusNivel().ouroXp * multObra * multDemanda);
   }
 
   function ganhoEstudo() {
@@ -249,11 +319,22 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     }
     estado.energia = Math.max(0, estado.energia - 1);
     const bonusTiming = !!opts?.naHoraCerta;
+    const emp = EMPREGOS.find((x) => x.id === estado.trabalho) || EMPREGOS[0];
+    const multDemanda = getMultiplicadorEmprego(emp.id, estado.faccao);
     const base = ganhoTrabalho();
     const ganho = bonusTiming ? Math.round(base * 1.25) : base;
     estado.ouro += ganho;
     salvar();
-    return { ok: true, ganho, bonusTiming, energia: estado.energia, energiaMax: estado.energiaMax };
+    return {
+      ok: true,
+      ganho,
+      multDemanda,
+      recurso: emp.recurso,
+      trabalho: emp.id,
+      bonusTiming,
+      energia: estado.energia,
+      energiaMax: estado.energiaMax,
+    };
   }
 
   function processarCicloRotina(faseConcluida) {
@@ -295,16 +376,19 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
   function calcularGanhoOffline() {
     const agora = Date.now();
     const diff = agora - (Number(estado.ultimoTickTs) || agora);
-    if (diff < 120000) return { ciclos: 0, ouro: 0, xp: 0, energiaGanho: 0, subiu: false };
+    if (diff < 120000) return { ciclos: 0, ouro: 0, xp: 0, energiaGanho: 0, impostoDescontado: 0, subiu: false };
 
     const tetoMs = 8 * 3600 * 1000;
     const elapsed = Math.min(tetoMs, diff);
     const ciclos = Math.max(1, Math.floor(elapsed / 180000));
 
+    // Eficiência offline reduzida (50%) + desconto de 10% de imposto anti-inflação
     const multXp = estado.foco === 'xp' ? 1.4 : 1.0;
     const multOuro = estado.foco === 'ouro' ? 1.4 : 1.0;
-    const xpTotal = ciclos * Math.round(ganhoEstudo() * 0.6 * multXp);
-    const ouroTotal = ciclos * Math.round(ganhoTrabalho() * 0.6 * multOuro);
+    const xpTotal = Math.round(ciclos * ganhoEstudo() * 0.6 * multXp * 0.5);
+    const ouroBruto = Math.round(ciclos * ganhoTrabalho() * 0.6 * multOuro * 0.5);
+    const impostoDescontado = Math.round(ouroBruto * 0.10);
+    const ouroTotal = Math.max(0, ouroBruto - impostoDescontado);
     const recPorCiclo = estado.nivelCasa >= 2 ? 3 : 2;
     const antesEn = estado.energia;
     estado.energia = Math.min(estado.energiaMax, estado.energia + ciclos * recPorCiclo);
@@ -315,7 +399,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     estado.ultimoTickTs = agora;
     const { subiu } = ganharXP(xpTotal);
 
-    return { ciclos, ouro: ouroTotal, xp: xpTotal, energiaGanho, subiu };
+    return { ciclos, ouro: ouroTotal, xp: xpTotal, energiaGanho, impostoDescontado, subiu };
   }
 
   function setFoco(novoFoco) {
@@ -376,8 +460,29 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     return true;
   }
 
+  function custoForja(nv = estado.forjaNivel) {
+    const n = Math.max(0, Math.min(10, Math.floor(Number(nv) || 0)));
+    if (n >= 10) return 0;
+    return Math.round(30 * Math.pow(1.65, n));
+  }
+
+  function forjarArma() {
+    const atual = Math.max(0, Math.min(10, Math.floor(Number(estado.forjaNivel) || 0)));
+    if (atual >= 10) {
+      return { ok: false, motivo: 'maximo', forjaNivel: 10, custo: 0 };
+    }
+    const custo = custoForja(atual);
+    if (estado.ouro < custo) {
+      return { ok: false, motivo: 'sem_ouro', forjaNivel: atual, custo };
+    }
+    estado.ouro -= custo;
+    estado.forjaNivel = atual + 1;
+    salvar();
+    return { ok: true, forjaNivel: estado.forjaNivel, custo, bonusDano: getBonusNivel().dano };
+  }
+
   function setTrabalho(id) {
-    if (TRABALHOS.some((t) => t.id === id)) {
+    if (EMPREGOS.some((t) => t.id === id)) {
       estado.trabalho = id;
       salvar();
     }
@@ -418,6 +523,11 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     melhorarEstudo,
     melhorarOficina,
     evoluirCasa,
+    custoForja,
+    forjarArma,
+    setDemandaCidade,
+    getMultiplicadorEmprego: (id = estado.trabalho, fac = estado.faccao) => getMultiplicadorEmprego(id, fac),
+    getDestaqueDemanda: (fac = estado.faccao) => getDestaqueDemanda(fac),
     setTrabalho,
     setLoteLocal,
     setAvatar,
