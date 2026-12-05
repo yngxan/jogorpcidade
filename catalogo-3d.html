@@ -503,7 +503,7 @@
     // =========================================================================
     // CENÁRIOS DA DUNGEON (dungeon3d.js) + VFX 3D (vfx3d.js)
     // =========================================================================
-    const arena = criarArenaDungeon();
+    const arena = criarArenaDungeon({ raio: 18 });
     arena.grupo.visible = false;
     cena.add(arena.grupo);
 
@@ -511,7 +511,7 @@
     entrada.grupo.position.set(0, 0, -4.6);
     entrada.grupo.visible = false;
     cena.add(entrada.grupo);
-    const chaoEntrada = meshPS1(new THREE.CylinderGeometry(16, 16, 0.1, 18), matPS1(0x2e3428, 'chao_pedra'), 1.2, { castShadow: false });
+    const chaoEntrada = meshPS1(new THREE.CylinderGeometry(26, 26, 0.1, 18), matPS1(0x2e3428, 'chao_pedra'), 1.2, { castShadow: false });
     chaoEntrada.position.y = -0.05;
     chaoEntrada.visible = false;
     cena.add(chaoEntrada);
@@ -672,6 +672,12 @@
     let camYaw = 0.25;
     let camDist = 3.25;
     let camDistAlvo = 3.25;
+    // Zoom máximo por cenário: na arena para 2m antes da parede (o alvo pode estar fora do centro)
+    function distMaxCamera() {
+      if (estado.cena === 'arena') return arena.raio - 2 - Math.abs(camAlvoX || 0);
+      if (estado.cena === 'entrada') return 20;
+      return skinAtual && skinAtual.ehBoss ? 16 : 5.2;
+    }
     let camAlvoY = 1.02;
     let camAlvoYAtual = 1.02;
     let camAlvoX = 0;
@@ -683,6 +689,14 @@
       estado.foco = modo;
       marcarAtivo('[data-foco]', 'foco', modo);
       const boss = skinAtual && skinAtual.ehBoss;
+      // Boss com enquadramentos próprios (ex: Rainha Tecelã, que é mais larga que alta)
+      if (boss && skinAtual.focos) {
+        const f = skinAtual.focos[modo] || skinAtual.focos.corpo;
+        camDistAlvo = f.dist * (estado.cena === 'entrada' && modo === 'corpo' ? 1.15 : 1);
+        camAlvoY = f.y;
+        camAlvoX = f.x || 0;
+        return;
+      }
       if (boss) {
         const e = skinAtual.escala;
         if (modo === 'rosto') { camDistAlvo = 1.5 * e; camAlvoY = 1.98 * e; camAlvoX = 0; }
@@ -730,7 +744,7 @@
     window.addEventListener('pointerup', () => { arrastando = false; });
     palco.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const maxDist = (skinAtual && skinAtual.ehBoss) || estado.cena !== 'vitrine' ? 16 : 5.2;
+      const maxDist = distMaxCamera();
       camDistAlvo = Math.max(1.25, Math.min(maxDist, camDistAlvo + e.deltaY * 0.0022 * (maxDist / 5.2)));
     }, { passive: false });
 
@@ -836,16 +850,90 @@
       return new THREE.Vector3(Math.sin(a) * dist, altura, Math.cos(a) * dist);
     }
 
+    // Cada golpe chega com ev.var (0..1) sorteado pelo boss: muda tamanho, quantidade,
+    // cor do flash e às vezes adiciona um segundo efeito — nunca sai igual duas vezes.
     function aoAtaqueBoss(ev) {
       const f = estado.faccao;
-      if (ev.tipo === 'area') {
-        fx.ondaArea(ev.alvo, ev.raio, f);
-        ps1.flash(f === 'solaris' ? 0xffa040 : 0xa46cff, 0.35);
-      } else {
-        fx.raioArcano(ev.origem, ev.alvo, f, 0.55, 0.22);
-        fx.explosaoMagica(ev.alvo, f, 1.4);
-        fx.pedrasVoando(ev.alvo, 8, 0.8);
-        ps1.flash(0xffffff, 0.25);
+      const v = ev.var ?? Math.random();
+      const corFaccao = f === 'solaris' ? 0xffa040 : 0xa46cff;
+      const depois = (ms, fn) => setTimeout(fn, ms);
+      const perto = (p, r) => p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2 * r, 0, (Math.random() - 0.5) * 2 * r));
+      switch (ev.tipo) {
+        case 'area': {
+          fx.ondaArea(ev.alvo, ev.raio * (0.85 + v * 0.35), f);
+          if (v > 0.45) fx.pedrasVoando(ev.alvo, 6 + Math.round(v * 10), 0.7 + v * 0.5);
+          if (v > 0.7) depois(200, () => fx.ondaArea(ev.alvo, ev.raio * 0.55, f)); // réplica do tremor
+          ps1.flash(v > 0.8 ? 0xffffff : corFaccao, 0.22 + v * 0.2);
+          break;
+        }
+        case 'raio': {
+          fx.raioArcano(ev.origem, ev.alvo, f, 0.5 + v * 0.2, 0.16 + v * 0.12);
+          fx.explosaoMagica(ev.alvo, f, 1.1 + v * 0.6);
+          fx.pedrasVoando(ev.alvo, 6 + Math.round(v * 6), 0.8);
+          if (v > 0.6) {
+            // Raio duplo: um segundo disparo desviado logo em seguida
+            const alvo2 = perto(ev.alvo, 1.6);
+            depois(170, () => { fx.raioArcano(ev.origem, alvo2, f, 0.4, 0.12); fx.explosaoMagica(alvo2, f, 0.9); });
+          }
+          ps1.flash(0xffffff, 0.2 + v * 0.1);
+          break;
+        }
+        case 'chuva': {
+          ev.alvos.forEach((a, i) => depois(i * (70 + v * 90) + Math.random() * 60, () => {
+            const de = a.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.5, 7 + Math.random() * 3, (Math.random() - 0.5) * 2.5));
+            fx.projetil(de, a, f, {
+              tamanho: 1.1 + Math.random() * 0.6, velocidade: 15 + Math.random() * 6, arco: 0,
+              aoAcertar: (p) => {
+                fx.explosaoMagica(p, f, 0.6 + Math.random() * 0.6);
+                if (Math.random() < 0.5) fx.pedrasVoando(p, 4, 0.6);
+              },
+            });
+          }));
+          ps1.flash(corFaccao, 0.2);
+          break;
+        }
+        case 'leque': {
+          ev.alvos.forEach((a, i) => depois(i * (55 + v * 40), () => fx.projetil(ev.origem, a, f, {
+            tamanho: 1.0 + v * 0.5, velocidade: 12 + v * 5, arco: v > 0.5 ? 1.4 : 0.3,
+            aoAcertar: (p) => fx.explosaoMagica(p, f, 0.7),
+          })));
+          break;
+        }
+        case 'teia': {
+          fx.projetil(ev.origem, ev.alvo, 'teia', {
+            tamanho: 1.3 + v * 0.6, velocidade: 11 + v * 5,
+            aoAcertar: (p) => fx.teiaChao(p, ev.raio * (1.1 + v * 0.6)),
+          });
+          if (v > 0.55) {
+            // Teia tripla: duas bolas menores pros lados
+            for (const lado of [-1, 1]) {
+              const a = ev.alvo.clone().add(new THREE.Vector3(lado * ev.raio * 1.8, 0, -ev.raio * 0.6));
+              depois(120, () => fx.projetil(ev.origem, a, 'teia', { tamanho: 0.9, velocidade: 12, aoAcertar: (p) => fx.teiaChao(p, ev.raio * 0.8) }));
+            }
+          }
+          break;
+        }
+        case 'investida': {
+          const yaw = giratorio.rotation.y;
+          const corte = f === 'solaris' ? 0xffb040 : 0xd080ff;
+          const p = ev.alvo.clone(); p.y += ev.raio * 0.9;
+          fx.corteEspada(p, yaw, corte, ev.raio * 1.4, 0.7);
+          depois(60, () => fx.corteEspada(p, yaw, corte, ev.raio * 1.4, -0.7)); // presas em X
+          fx.pedrasVoando(ev.alvo, 8 + Math.round(v * 8), 0.9);
+          if (v > 0.5) { fx.explosaoMagica(ev.alvo, 'veneno', 0.8); fx.pocaVeneno(ev.alvo, ev.raio * 0.6, 1.8); }
+          ps1.flash(v > 0.5 ? 0x8aff3a : corFaccao, 0.25);
+          break;
+        }
+        case 'veneno': {
+          ev.alvos.forEach((a, i) => depois(i * 90, () => fx.projetil(ev.origem, a, 'veneno', {
+            tamanho: 0.9 + Math.random() * 0.4, velocidade: 8 + v * 4, arco: 2.0 + Math.random() * 1.2,
+            aoAcertar: (p) => { fx.explosaoMagica(p, 'veneno', 0.6); fx.pocaVeneno(p, ev.raio * (0.8 + Math.random() * 0.5)); },
+          })));
+          ps1.flash(0x8aff3a, 0.18);
+          break;
+        }
+        default:
+          fx.explosaoMagica(ev.alvo, f, 1);
       }
     }
 
@@ -1001,7 +1089,8 @@
         b.luzB.intensity = 1.45 + Math.sin(tempoTotal * 13 + b.fase) * 0.35;
       }
 
-      // Câmera suave
+      // Câmera suave (e nunca passa da parede da arena)
+      camDistAlvo = Math.min(camDistAlvo, distMaxCamera());
       camDist += (camDistAlvo - camDist) * Math.min(1, dt * 8);
       camAlvoYAtual += (camAlvoY - camAlvoYAtual) * Math.min(1, dt * 8);
       camAlvoXAtual += (camAlvoX - camAlvoXAtual) * Math.min(1, dt * 8);
