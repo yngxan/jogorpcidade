@@ -6,6 +6,7 @@ import { criarMapaMuralha } from './mapa.js';
 import { criarSkin, criarPet } from './skins3d.js';
 import { TRABALHOS, NOMES_CASAS, criarMoradorEstado, desenharCarteiraCanvas } from './economia.js';
 import { criarChat } from './chat.js';
+import { criarVFX } from './vfx.js';
 
 const canvas = document.getElementById('cena');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
@@ -28,7 +29,13 @@ luzChave.position.set(2.5, 6.0, 4.5);
 cena.add(luzChave);
 
 // Cena 1: Mapa das 2 Cidades + Vaguinhas + Muralha + Prefeitura (ABRE AQUI DE DIA!)
-const mapa = criarMapaMuralha();
+const vfxMapa = criarVFX({ max: 2400 });
+// Tremida de câmera (trauma² → shake suave, estilo preset de shake)
+let trauma = 0;
+function tremer(v) {
+  trauma = Math.min(1, trauma + v);
+}
+const mapa = criarMapaMuralha({ vfx: vfxMapa, aoEvento: (tipo, p) => eventoVisual(tipo, p) });
 cena.add(mapa.grupo);
 
 // Cena 2: Meu Quarto (com Guerreiro/Mago Anime PS1 + Skins Especiais + Pets 3D)
@@ -46,6 +53,93 @@ grupoQuarto.add(escritorioPrefeito.grupo);
 const guerreiro = criarPersonagem('guerreiro');
 const mago = criarPersonagem('mago');
 grupoQuarto.add(guerreiro.root, mago.root);
+
+// Partículas do quarto (golpes, +XP, moedas, level up)
+const vfxQuarto = criarVFX({ max: 700, escala: 0.3 });
+vfxQuarto.setNevoa(30, 130);
+grupoQuarto.add(vfxQuarto.grupo);
+
+const COR_FACCAO = { solaris: 0xffa030, umbra: 0x66ffe0 };
+
+// Converte ponto 3D em coordenada de tela (0..1), pra onda/flare/calor no pós-processo
+const _vTela = new THREE.Vector3();
+function paraTela(p) {
+  _vTela.set(p.x, p.y ?? 0, p.z).project(camera);
+  return {
+    x: _vTela.x * 0.5 + 0.5,
+    y: _vTela.y * 0.5 + 0.5,
+    naFrente: _vTela.z < 1,
+  };
+}
+
+function ondaEm(p, forca) {
+  const s = paraTela(p);
+  if (s.naFrente) pipeline.onda(s.x, s.y, forca);
+}
+
+// Eventos visuais vindos do mapa
+function eventoVisual(tipo, p) {
+  if (tipo === 'queda') {
+    tremer(0.28);
+    pipeline.chroma(0.004);
+  } else if (tipo === 'construcao') {
+    tremer(0.3);
+    ondaEm(p, 0.6);
+    pipeline.flash(0xffd890, 0.22);
+  } else if (tipo === 'guerra') {
+    tremer(0.6);
+    ondaEm(p, 1.0);
+    pipeline.flash(0xffffff, 0.75);
+    pipeline.chroma(0.008);
+  } else if (tipo === 'vitoria') {
+    tremer(0.5);
+    ondaEm(p, 1.0);
+    pipeline.flash(p.vencedor === 'solaris' ? 0xffb040 : 0x50ffe0, 0.85);
+  }
+}
+
+// Modos de tela: PS1 (padrão) → CRT → VHS (tecla V)
+const MODOS_TELA = [
+  { nome: 'PS1', scan: 0.06, grao: 0.035, vhs: 0, aberracao: 0.0012 },
+  { nome: 'CRT', scan: 0.22, grao: 0.06, vhs: 0, aberracao: 0.0022 },
+  { nome: 'VHS', scan: 0.14, grao: 0.09, vhs: 1, aberracao: 0.0016 },
+];
+let modoTela = 0;
+function aplicarModoTela() {
+  const m = MODOS_TELA[modoTela];
+  pipeline.setCRT(m.scan, m.grao, m.vhs);
+  pipeline.setAberracaoBase(m.aberracao);
+}
+aplicarModoTela();
+
+function vfxAtual() {
+  return tela === 'mapa' ? vfxMapa : vfxQuarto;
+}
+
+function avatarAtivo() {
+  return skinEspecialObj || (morador.estado.classe === 'guerreiro' ? guerreiro : mago);
+}
+
+// Posição onde os efeitos de ação nascem (boneco no mapa ou avatar no quarto)
+function posEfeito() {
+  if (tela === 'mapa') return mapa.getPosBonecoJogador();
+  const p = avatarAtivo().root.position;
+  return { x: p.x, y: p.y, z: p.z };
+}
+
+// Ação/ataque do avatar no quarto + faíscas de impacto no golpe
+function acaoAvatar() {
+  const av = avatarAtivo();
+  av.dispararAcao();
+  const ry = av.root.rotation.y;
+  const cor = COR_FACCAO[morador.estado.faccao] || 0xffe9a8;
+  setTimeout(() => {
+    const p = av.root.position;
+    vfxQuarto.impacto({ x: p.x, y: p.y - 0.25, z: p.z }, Math.sin(ry) * 0.6, Math.cos(ry) * 0.6, cor);
+    tremer(0.22);
+    pipeline.chroma(0.005);
+  }, 200);
+}
 
 // Containers dinâmicos de Skin Especial (Esqueleto/Espectro/Abissal/Templário) e Pet Extra (skins3d.js)
 let skinEspecialObj = null;
@@ -786,8 +880,7 @@ function mostrarCardLote(lote) {
 function executarTreinoEscola() {
   const { xpGanho, subiu } = morador.treinar();
   if (tela === 'quarto') {
-    if (skinEspecialObj) skinEspecialObj.dispararAcao();
-    else (morador.estado.classe === 'guerreiro' ? guerreiro : mago).dispararAcao();
+    acaoAvatar();
   }
   if (subiu && morador.estado.nivel >= 10) {
     nivelPreview = null;
@@ -795,11 +888,21 @@ function executarTreinoEscola() {
     sincronizarBonecoMapa();
     toastEco('🔥 NÍVEL 10 ELITE DESBLOQUEADO!');
     mostrarPopupFlutuante('⬆ NÍVEL 10 ELITE!', '#ffe9a8');
+    vfxAtual().colunaNivel(posEfeito());
+    pipeline.flash(0xffd870, 0.7);
+    ondaEm({ ...posEfeito(), y: 1.0 }, 1.0);
+    tremer(0.5);
   } else {
     if (subiu) sincronizarBonecoMapa();
     toastEco(subiu ? `⬆ Subiu para o Nível ${morador.estado.nivel}!` : `+${xpGanho} XP na Escola!`);
     mostrarPopupFlutuante(`+${xpGanho} XP`, '#66ffe0');
+    vfxAtual().brilhoXP(posEfeito());
+    ondaEm({ ...posEfeito(), y: 0.8 }, 0.35);
+    pipeline.flash(0x66ffe0, 0.12);
     if (subiu) {
+      vfxAtual().colunaNivel(posEfeito());
+      pipeline.flash(0xffd870, 0.5);
+      tremer(0.35);
       setTimeout(() => mostrarPopupFlutuante(`⬆ NÍVEL ${morador.estado.nivel}!`, '#ffe9a8'), 180);
     }
   }
@@ -811,6 +914,9 @@ function executarTrabalhoFazenda() {
   const { ganho } = morador.trabalhar();
   toastEco(`+${ganho} Ouro guardado no cofre!`);
   mostrarPopupFlutuante(`+${ganho} Ouro`, '#f0c456');
+  vfxAtual().moedas(posEfeito());
+  pipeline.flash(0xffc040, 0.12);
+  tremer(0.12);
   atualizarHudGeral();
   concluirTutorial();
 }
@@ -887,7 +993,7 @@ function abrirTela(novaTela) {
     skinPreviewTemp = null;
     if (painelLateral) painelLateral.classList.remove('aberto');
     setSeguirBoneco(false);
-    mapa.setFaseRotina(mapa.estado.faseRotina, cena);
+    mapa.setFaseRotina(mapa.estado.faseRotina, cena, true);
     // Sincroniza casa e boneco atual (caso tenha evoluído ou customizado no Quarto!)
     const res = mapa.focarJogador(morador.estado.arroba, morador.estado.faccao, morador.estado.loteLocal, morador.estado.nivelCasa, false);
     sincronizarBonecoMapa();
@@ -1028,8 +1134,7 @@ document.getElementById('btn-toggle-painel')?.addEventListener('click', (e) => {
 });
 
 document.getElementById('btn-acao')?.addEventListener('click', () => {
-  if (skinEspecialObj) skinEspecialObj.dispararAcao();
-  else (morador.estado.classe === 'guerreiro' ? guerreiro : mago).dispararAcao();
+  acaoAvatar();
 });
 
 // Abas do painel lateral (Avatar | Rotina | Loja)
@@ -1282,6 +1387,11 @@ function tratarCliqueMapa(clientX, clientY) {
   raycaster.setFromCamera(mouseNDC, camera);
   const hit = mapa.selecionarPorRay(raycaster);
   if (!hit) return;
+  if (hit.ponto) {
+    const corClique = hit.tipoClick === 'prefeito' ? 0xffe9a8 : (COR_FACCAO[hit.faccao || hit.lote?.faccao] || 0xffe9a8);
+    vfxMapa.clique(hit.ponto, corClique);
+    ondaEm(hit.ponto, 0.25);
+  }
   if (hit.tipoClick === 'prefeito') {
     abrirDialogoPrefeito('saudacao');
   } else if (hit.tipoClick === 'lote') {
@@ -1440,10 +1550,14 @@ const teclas = new Set();
 window.addEventListener('keydown', (e) => {
   if (document.activeElement?.tagName === 'INPUT') return;
   teclas.add(e.code);
+  if (e.code === 'KeyV') {
+    modoTela = (modoTela + 1) % MODOS_TELA.length;
+    aplicarModoTela();
+    toastEco(`📺 Modo de tela: ${MODOS_TELA[modoTela].nome}`);
+  }
   if (e.code === 'Space' && tela === 'quarto') {
     e.preventDefault();
-    if (skinEspecialObj) skinEspecialObj.dispararAcao();
-    else (morador.estado.classe === 'guerreiro' ? guerreiro : mago).dispararAcao();
+    acaoAvatar();
   }
 });
 window.addEventListener('keyup', (e) => teclas.delete(e.code));
@@ -1453,12 +1567,14 @@ function onResize() {
   camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
   pipeline.resize(w, h);
+  vfxMapa.setEscala(pipeline.getAltura());
+  vfxQuarto.setEscala(pipeline.getAltura());
 }
 window.addEventListener('resize', onResize);
 onResize();
 
 // Inicialização no Mapa de Manhã (Escola / Treino)
-mapa.setFaseRotina('manha', cena);
+mapa.setFaseRotina('manha', cena, true);
 mapa.focarJogador(morador.estado.arroba, morador.estado.faccao, morador.estado.loteLocal, morador.estado.nivelCasa, false);
 atualizarAvatar3D();
 sincronizarBotoesAvatar();
@@ -1472,6 +1588,214 @@ if (arrobaUrl) {
   entrarComArroba(arrobaUrl);
 }
 
+// =====================================================================
+// 🎬 MODO CINEMÁTICA · tour de câmera que dispara todos os VFX em sequência
+// Tecla C (ou botão no painel Demo, ou ?cinematica=1) · ESC para sair
+// =====================================================================
+const cineLegenda = document.createElement('div');
+cineLegenda.id = 'cine-legenda';
+cineLegenda.innerHTML = '<div class="cine-titulo"></div><div class="cine-sub"></div>';
+document.body.appendChild(cineLegenda);
+const cinePular = document.createElement('button');
+cinePular.id = 'cine-pular';
+cinePular.type = 'button';
+cinePular.textContent = 'Pular ⏭';
+cinePular.addEventListener('click', () => pararCinematica());
+document.body.appendChild(cinePular);
+const cineEstilo = document.createElement('style');
+cineEstilo.textContent = `
+  body.cinematica > *:not(#cena):not(#cine-legenda):not(#cine-pular):not(.popup-float) { opacity: 0 !important; pointer-events: none !important; transition: opacity .6s; }
+  #cine-legenda { position: fixed; left: 0; right: 0; bottom: 13%; text-align: center; z-index: 60; pointer-events: none;
+    opacity: 0; transition: opacity .5s; font-family: inherit; text-shadow: 0 2px 0 #07050c, 0 0 14px rgba(0,0,0,.9); }
+  #cine-legenda.visivel { opacity: 1; }
+  #cine-pular { display: none; position: fixed; right: 18px; bottom: 18px; z-index: 61; cursor: pointer;
+    font-family: inherit; font-size: 14px; font-weight: bold; letter-spacing: 1px; color: #ffe9a8;
+    background: rgba(12, 9, 22, 0.78); border: 2px solid #c9a24a; padding: 9px 16px; box-shadow: 0 3px 0 #07050c; }
+  #cine-pular:hover { background: #c9a24a; color: #120c1c; }
+  body.cinematica #cine-pular { display: block; }
+  #cine-legenda .cine-titulo { color: #ffe9a8; font-size: clamp(18px, 3.2vw, 34px); font-weight: bold; letter-spacing: 3px; }
+  #cine-legenda .cine-sub { color: #cfe8ff; font-size: clamp(11px, 1.5vw, 15px); letter-spacing: 1.5px; margin-top: 6px; opacity: .9; }
+`;
+document.head.appendChild(cineEstilo);
+
+function cineMostrarLegenda(titulo, sub = '') {
+  cineLegenda.querySelector('.cine-titulo').textContent = titulo;
+  cineLegenda.querySelector('.cine-sub').textContent = sub;
+  cineLegenda.classList.add('visivel');
+}
+
+function loteDoJogador() {
+  const e = morador.estado;
+  return mapa.lotes.find((l) => l.faccao === e.faccao && l.loteLocal === e.loteLocal)
+    || mapa.lotes.find((l) => l.faccao === e.faccao)
+    || mapa.lotes[0];
+}
+
+const posBoneco = () => {
+  const p = mapa.getPosBonecoJogador();
+  return [p.x, 1.0, p.z];
+};
+
+// Cada plano: duração, alvo da câmera, distância/pitch/yaw (início → fim) e ações no tempo
+const CINE_ROTEIRO = [
+  {
+    d: 6, alvo: [0, 3.5, 0], dist: [38, 30], pitch: [0.62, 0.48], yaw: [-0.5, 0.5],
+    titulo: 'REINOS DA MURALHA', sub: 'Solaris × Umbra · VFX PS1',
+    acoes: [[0, () => mapa.setFaseRotina('manha', cena, true)]],
+  },
+  {
+    d: 6, alvo: [9, 9, -6], dist: [16, 13], pitch: [0.05, 0.1], yaw: [-0.15, 0.12],
+    titulo: 'SOL', sub: 'God rays · lens flare · bloom',
+  },
+  {
+    d: 6, alvo: [-10.5, 0.9, 1.4], dist: [5.0, 3.6], pitch: [0.62, 0.42], yaw: [0.35, -0.35],
+    titulo: 'FOGO SOLARIS', sub: 'Faíscas · fumaça · distorção de calor',
+  },
+  {
+    d: 5, alvo: [10.5, 0.9, 1.4], dist: [5.0, 3.6], pitch: [0.62, 0.42], yaw: [-0.35, 0.35],
+    titulo: 'CRISTAL UMBRA', sub: 'Magia ciano · brilho emissivo',
+  },
+  {
+    d: 6, alvo: [0, 1.5, 4], dist: [30, 24], pitch: [0.32, 0.26], yaw: [-0.9, -0.3],
+    titulo: 'TARDE DOURADA', sub: 'Transição suave de luz · sombras longas · color grade',
+    acoes: [[0, () => mapa.setFaseRotina('tarde', cena)]],
+  },
+  {
+    d: 5, alvo: [-16, 1, 9], dist: [17, 15], pitch: [0.55, 0.5], yaw: [0.2, 0.0],
+    titulo: 'CLIQUES', sub: 'Explosão de partículas · onda de choque',
+    acoes: [
+      [0.6, () => { const p = { x: -19, y: 0.6, z: 7 }; vfxMapa.clique(p, 0xffa030); ondaEm(p, 0.35); }],
+      [1.5, () => { const p = { x: -13, y: 0.6, z: 11 }; vfxMapa.clique(p, 0xffe9a8); ondaEm(p, 0.35); }],
+      [2.4, () => { const p = { x: -16, y: 0.6, z: 13 }; vfxMapa.clique(p, 0x66ffe0); ondaEm(p, 0.35); }],
+      [3.3, () => { const p = { x: -18, y: 0.6, z: 10 }; vfxMapa.clique(p, 0xffa030); ondaEm(p, 0.5); tremer(0.15); }],
+    ],
+  },
+  {
+    d: 6, alvo: posBoneco, dist: [7, 5.5], pitch: [0.35, 0.28], yaw: [0.4, -0.3],
+    titulo: 'XP · OURO · LEVEL UP', sub: 'Brilho · moedas com física · flash · tremida',
+    acoes: [
+      [0.8, () => { vfxMapa.brilhoXP(posEfeito()); ondaEm({ ...posEfeito(), y: 0.8 }, 0.35); pipeline.flash(0x66ffe0, 0.12); }],
+      [2.2, () => { vfxMapa.moedas(posEfeito()); pipeline.flash(0xffc040, 0.12); tremer(0.12); }],
+      [3.8, () => { vfxMapa.colunaNivel(posEfeito()); pipeline.flash(0xffd870, 0.7); ondaEm({ ...posEfeito(), y: 1.0 }, 1.0); tremer(0.5); }],
+    ],
+  },
+  {
+    d: 5, alvo: () => { const l = loteDoJogador(); return [l.x, 1.2, l.z]; }, dist: [13, 10], pitch: [0.42, 0.36], yaw: [-0.3, 0.3],
+    titulo: 'CONSTRUÇÃO', sub: 'Poeira · brilho · onda',
+    acoes: [[0.8, () => { const l = loteDoJogador(); if (l.casaContainer) l.animSubir = 1.0; else { vfxMapa.construcao(l); eventoVisual('construcao', { x: l.x, y: 1, z: l.z }); } }]],
+  },
+  {
+    d: 7, alvo: [0, 2.5, 6], dist: [28, 20], pitch: [0.22, 0.3], yaw: [0.8, 0.2],
+    titulo: 'NOITE', sub: 'Lua · estrelas · vagalumes · brasas das lanternas',
+    acoes: [[0, () => mapa.setFaseRotina('noite', cena)]],
+  },
+  {
+    d: 7.5, alvo: [0, 2.5, 0], dist: [26, 19], pitch: [0.5, 0.36], yaw: [-0.4, 0.5],
+    titulo: 'QUEDA DA MURALHA', sub: 'Barras de cinema · flash · poeira · estilhaços · shake',
+    acoes: [[0.3, () => mapa.iniciarGuerra(() => atualizarHudGeral())]],
+  },
+  {
+    d: 4.5, alvo: [0, 8, 0], dist: [20, 26], pitch: [0.3, 0.42], yaw: [0.5, 1.0],
+    titulo: 'VITÓRIA', sub: 'Fogos da facção na Prefeitura',
+  },
+  {
+    d: 7, alvo: [0, 2, 0], dist: [32, 36], pitch: [0.5, 0.55], yaw: [1.0, 1.6],
+    titulo: 'MODOS DE TELA', sub: 'PS1 → CRT → VHS (tecla V)',
+    acoes: [
+      [0.4, () => { modoTela = 1; aplicarModoTela(); cineMostrarLegenda('MODO CRT', 'Scanlines · grão · aberração'); }],
+      [3.4, () => { modoTela = 2; aplicarModoTela(); cineMostrarLegenda('MODO VHS', 'Tracking · fita · cor desbotada'); }],
+    ],
+  },
+];
+
+let cine = null;
+
+function iniciarCinematica() {
+  if (cine) return;
+  if (tela !== 'mapa') abrirTela('mapa');
+  const modalEstavaAberto = !!modalEntrada?.classList.contains('aberto');
+  modalEntrada?.classList.remove('aberto');
+  abrirOverlayMapa(null);
+  setSeguirBoneco(false);
+  vooAlvo = null;
+  cine = { idx: -1, t: 0, feitas: new Set(), modalEstavaAberto };
+  document.body.classList.add('cinematica');
+  proximoPlano();
+}
+
+function proximoPlano() {
+  cine.idx++;
+  cine.t = 0;
+  cine.feitas = new Set();
+  const p = CINE_ROTEIRO[cine.idx];
+  if (!p) { pararCinematica(); return; }
+  cineMostrarLegenda(p.titulo, p.sub);
+  clearTimeout(cine.timerLeg);
+  cine.timerLeg = setTimeout(() => cineLegenda.classList.remove('visivel'), Math.max(1800, p.d * 1000 - 900));
+}
+
+function pararCinematica() {
+  if (!cine) return;
+  clearTimeout(cine.timerLeg);
+  const reabrirModal = cine.modalEstavaAberto;
+  cine = null;
+  try { localStorage.setItem('cinematicaVista', '1'); } catch (_) {}
+  if (reabrirModal) modalEntrada?.classList.add('aberto');
+  cineLegenda.classList.remove('visivel');
+  document.body.classList.remove('cinematica');
+  modoTela = 0;
+  aplicarModoTela();
+  mapa.setFaseRotina('manha', cena);
+}
+
+const _cineAlvo = new THREE.Vector3();
+function atualizarCinematica(dt) {
+  if (!cine) return;
+  if (tela !== 'mapa') { pararCinematica(); return; }
+  const p = CINE_ROTEIRO[cine.idx];
+  cine.t += dt;
+  for (const [i, [quando, fn]] of (p.acoes || []).entries()) {
+    if (!cine.feitas.has(i) && cine.t >= quando) {
+      cine.feitas.add(i);
+      fn();
+    }
+  }
+  const u = Math.min(1, cine.t / p.d);
+  const e = u * u * (3 - 2 * u); // ease in-out
+  const a = typeof p.alvo === 'function' ? p.alvo() : p.alvo;
+  _cineAlvo.set(a[0], a[1], a[2]);
+  // Dolly suave entre os planos (~0.5s) + movimento dentro do plano
+  const k = 1 - Math.exp(-dt * 5);
+  camAlvo.lerp(_cineAlvo, k);
+  camDist += (THREE.MathUtils.lerp(p.dist[0], p.dist[1], e) - camDist) * k;
+  camPitch += (THREE.MathUtils.lerp(p.pitch[0], p.pitch[1], e) - camPitch) * k;
+  camYaw += (THREE.MathUtils.lerp(p.yaw[0], p.yaw[1], e) - camYaw) * k;
+  if (cine.t >= p.d) proximoPlano();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (document.activeElement?.tagName === 'INPUT') return;
+  if (e.code === 'KeyC') { if (cine) pararCinematica(); else iniciarCinematica(); }
+  if (e.code === 'Escape' && cine) pararCinematica();
+});
+
+// Botão no painel Demo
+const btnGuerraDemo = document.getElementById('demo-guerra');
+if (btnGuerraDemo?.parentElement) {
+  const linha = document.createElement('div');
+  linha.className = 'demo-row';
+  const b = document.createElement('button');
+  b.id = 'demo-cinematica';
+  b.textContent = '🎬 Cinemática (todos os VFX)';
+  b.addEventListener('click', iniciarCinematica);
+  linha.appendChild(b);
+  btnGuerraDemo.parentElement.after(linha);
+}
+// Toca sozinha na 1ª visita de cada jogador (dá pra pular). ?cinematica força de novo.
+let cinematicaJaVista = false;
+try { cinematicaJaVista = localStorage.getItem('cinematicaVista') === '1'; } catch (_) {}
+if (new URLSearchParams(location.search).has('cinematica') || !cinematicaJaVista) setTimeout(iniciarCinematica, 600);
+
 let ultimaFaseRotina = mapa.estado.faseRotina;
 let ultimo = performance.now();
 function loop(agora) {
@@ -1481,7 +1805,19 @@ function loop(agora) {
   const t = agora * 0.001;
 
   if (tela === 'mapa') {
-    mapa.atualizar(dt, t);
+    mapa.atualizar(dt, t, camAlvo);
+    // Pós-processo segue a hora do dia + grade de cor quente (Solaris) / fria (Umbra)
+    const luz = mapa.getLuz();
+    pipeline.setBloom(luz.bloom);
+    pipeline.setSaturacao(luz.saturacao);
+    const lado = THREE.MathUtils.clamp(camAlvo.x / 22, -1, 1) * 0.55;
+    if (lado < 0) pipeline.setGrade(1 - lado * 0.06, 1 - lado * 0.01, 1 + lado * 0.07);
+    else pipeline.setGrade(1 - lado * 0.05, 1 - lado * 0.02, 1 + lado * 0.07);
+    pipeline.setVinheta(luz.vinheta);
+    // Guerra: barras de cinema + câmera tremendo sem parar
+    const emGuerra = mapa.estado.emGuerra;
+    pipeline.setBarras(THREE.MathUtils.lerp(pipeline.getBarras(), emGuerra ? 0.085 : 0, Math.min(1, dt * 3)));
+    if (emGuerra) trauma = Math.max(trauma, 0.32);
     if (mapa.estado.faseRotina !== ultimaFaseRotina) {
       ultimaFaseRotina = mapa.estado.faseRotina;
       sincronizarBotoesDemoFase();
@@ -1552,7 +1888,18 @@ function loop(agora) {
     ativoObj.atualizar(dt, andando);
     if (escritorioPrefeito.grupo.visible) escritorioPrefeito.atualizar(t);
     else quarto.atualizar(t);
+    vfxQuarto.atualizar(dt);
+    pipeline.setBloom(0.85);
+    pipeline.setSaturacao(1.0);
+    pipeline.setGrade(1, 1, 1);
+    pipeline.setVinheta(0.42);
+    pipeline.setBarras(0);
+    pipeline.setSol(0.5, 0.5, 0);
+    pipeline.setCalor(0, 0, 0, 0, 0);
+    pipeline.setCalor(1, 0, 0, 0, 0);
   }
+
+  atualizarCinematica(dt);
 
   camera.position.set(
     camAlvo.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
@@ -1561,6 +1908,34 @@ function loop(agora) {
   );
   camera.lookAt(camAlvo);
 
+  // Shake: deslocamento + leve rotação, proporcional a trauma²
+  trauma = Math.max(0, trauma - dt * 1.3);
+  if (trauma > 0.001) {
+    const k = trauma * trauma;
+    const amp = (tela === 'mapa' ? 0.45 : 0.06) * k;
+    camera.position.x += Math.sin(t * 37.1) * amp;
+    camera.position.y += Math.sin(t * 43.7 + 1.3) * amp * 0.8;
+    camera.position.z += Math.sin(t * 31.3 + 2.1) * amp;
+    camera.rotation.z += Math.sin(t * 27.9) * 0.035 * k;
+    pipeline.chroma(0.006 * k);
+  }
+
+  if (tela === 'mapa') {
+    // Sol na tela → god rays e lens flare
+    const luz = mapa.getLuz();
+    const sp = paraTela(luz.posDiscoSol);
+    const dentro = sp.naFrente ? Math.max(0, 1 - Math.max(Math.abs(sp.x - 0.5), Math.abs(sp.y - 0.5)) * 1.6) : 0;
+    pipeline.setSol(sp.x, sp.y, luz.discoSol * Math.min(1, dentro * 2.2));
+    // Calor acima das chamas das escolas
+    mapa.getFogos().forEach((f, i) => {
+      if (i > 1) return;
+      const fp = paraTela({ x: f.x, y: f.y + 0.4, z: f.z });
+      const dist = camera.position.distanceTo(_vTela.set(f.x, f.y, f.z));
+      pipeline.setCalor(i, fp.x, fp.y, THREE.MathUtils.clamp(2.2 / dist, 0.01, 0.3), fp.naFrente && dist < 45 ? 1 : 0);
+    });
+  }
+
+  pipeline.tick(dt);
   pipeline.render(cena, camera);
   atualizarRotulosHTML();
 }

@@ -25,8 +25,14 @@ Depois abra no navegador:
 - `skins3d.js` + `catalogo-3d.html` — Skins especiais (Esqueleto, Espectro, Cavaleiro Abissal, Templário Solaris, Prefeito), 6 pets e 4 armas
 - `quarto.js` — quartinho Dark Fantasy PS1 do morador
 - `economia.js` — hash determinístico do `@`, trabalhos, escola, evolução da casa e Carteira PNG
-- `ps1.js` — shader PS1 HD, texturas procedurais e iluminação
+- `ps1.js` — shader PS1 HD, texturas procedurais e iluminação + pós-processo (bloom, grade, vinheta, god rays/flare, onda, calor, CRT/VHS)
+- `vfx.js` — sistema de partículas PS1 (fogo, cristal, brasas, vagalumes, poeira, cliques, XP, moedas, level up, guerra)
 - `site/` — Site Oficial (landing page, Censo/@, Carteira PNG, Loja Pix demo e Parcerias)
+
+## Controles de VFX
+
+- **Cinemática:** toca sozinha na 1ª visita (botão **Pular ⏭**). Ver de novo: tecla **C**, botão no painel ⚙ Demo ou `?cinematica=1` na URL. **ESC** sai.
+- **Modo de tela:** tecla **V** alterna PS1 → CRT → VHS.
 
 ## Fluxo pra trabalhar em equipe sem conflito
 
