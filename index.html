@@ -219,6 +219,34 @@
     .obra-desc { font-size: 10px; color: #b8b0cc; line-height: 1.35; margin-bottom: 8px; }
     .obra-btns { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
 
+    /* Card Glass de Resultado da Guerra + Top 3 MVPs */
+    #card-guerra {
+      display: none;
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(14, 11, 24, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 2px solid #e8c97e;
+      box-shadow: 0 6px 0 #07050c, 0 0 28px rgba(0, 0, 0, 0.75);
+      padding: 13px 16px; z-index: 28;
+      width: 340px; max-width: 92vw; text-align: center;
+    }
+    #card-guerra.aberto { display: block; }
+    #card-guerra.umbra { border-color: #66ffe0; }
+    .guerra-res-tit { font-size: 14px; font-weight: bold; color: #ffe9a8; margin-bottom: 4px; }
+    #card-guerra.umbra .guerra-res-tit { color: #8afff0; }
+    .guerra-res-sub { font-size: 10.5px; color: #c4bed6; margin-bottom: 8px; }
+    .guerra-mvps-tit { font-size: 10px; font-weight: bold; color: #e8c97e; letter-spacing: 0.5px; margin-bottom: 5px; }
+    .guerra-mvps-lista { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .guerra-mvp-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 4px 8px; background: rgba(255, 255, 255, 0.05);
+      border: 1px solid #463d5c; font-size: 10.5px;
+    }
+    .guerra-mvp-row.solaris { border-left: 3px solid #ff9460; }
+    .guerra-mvp-row.umbra { border-left: 3px solid #66ffe0; }
+    .guerra-acoes { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+
     /* Barra inferior limpa do jogador */
     .hud-baixo {
       position: fixed; bottom: 10px; left: 10px; right: 10px;
@@ -347,8 +375,13 @@
     .foco-grid button { flex: 1 0 auto; font-size: 9.5px; padding: 4px 5px; text-align: center; }
     .full-btn { width: 100%; margin-top: 4px; text-align: center; }
     .full-btn:disabled { opacity: 0.68; cursor: not-allowed; }
-    #pilula-rotina {
+    #hud-pilulas {
       position: fixed; top: 62px; left: 12px; z-index: 14;
+      display: flex; align-items: center; gap: 6px;
+      pointer-events: none;
+    }
+    #pilula-rotina {
+      pointer-events: auto;
       display: inline-flex; align-items: center; gap: 6px;
       background: rgba(14, 11, 24, 0.90); border: 2px solid #8c7852;
       box-shadow: 0 3px 0 #07050c; padding: 4px 8px; font-size: 10px;
@@ -356,6 +389,24 @@
     }
     #pilula-rotina .pil-en { color: #ffd24d; font-weight: bold; }
     #pilula-rotina.oculta { display: none; }
+    #seletor-bairro {
+      pointer-events: auto;
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(14, 11, 24, 0.58);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(232, 201, 126, 0.48);
+      box-shadow: 0 3px 0 rgba(7, 5, 12, 0.78);
+      padding: 3px 6px; font-size: 10px; color: #ffe9a8; font-weight: bold;
+    }
+    #seletor-bairro.oculta { display: none; }
+    #seletor-bairro button {
+      padding: 2px 5px; font-size: 9px; line-height: 1.1;
+      background: rgba(35, 30, 54, 0.72);
+      border: 1px solid rgba(232, 201, 126, 0.36);
+      color: #ffe9a8;
+    }
+    #seletor-bairro button:disabled { opacity: 0.35; cursor: default; }
     .trab-lista { display: flex; flex-direction: column; gap: 4px; }
     .trab-btn {
       width: 100%; display: flex; justify-content: space-between; align-items: center;
@@ -442,8 +493,8 @@
       max-width: 94vw; max-height: 94vh;
     }
     #canvas-carteira { width: 340px; max-width: 82vw; height: auto; image-rendering: pixelated; border: 1px solid #4a3f5c; }
-    .carteira-acoes { display: flex; gap: 8px; width: 100%; }
-    .carteira-acoes button { flex: 1; }
+    .carteira-acoes { display: flex; gap: 6px; width: 100%; flex-wrap: wrap; }
+    .carteira-acoes button { flex: 1 1 auto; }
 
     /* Banner Compacto do Tutorial Guiado (topo-centro) */
     #banner-tutorial {
@@ -583,10 +634,13 @@
     body.hud-limpo .hud-topo,
     body.hud-limpo .hud-baixo,
     body.hud-limpo #chat-wrap,
+    body.hud-limpo #hud-pilulas,
     body.hud-limpo #pilula-rotina,
+    body.hud-limpo #seletor-bairro,
     body.hud-limpo #banner-tutorial,
     body.hud-limpo #card-lote,
     body.hud-limpo #card-obra,
+    body.hud-limpo #card-guerra,
     body.hud-limpo #dialogo-prefeito,
     body.hud-limpo #gaveta-demo,
     body.hud-limpo #painel-missoes,
@@ -664,7 +718,11 @@
       .tut-pular { font-size: 9px; padding: 4px 6px; }
 
       #chat-wrap { bottom: calc(56px + env(safe-area-inset-bottom)); left: 6px; right: auto; z-index: 15; }
-      #pilula-rotina { top: 44px; left: 6px; padding: 3px 6px; font-size: 9px; gap: 4px; }
+      #hud-pilulas { top: 44px; left: 6px; gap: 4px; max-width: calc(100vw - 54px); }
+      #pilula-rotina { padding: 3px 6px; font-size: 9px; gap: 4px; }
+      #seletor-bairro { padding: 2px 4px; font-size: 9px; gap: 3px; }
+      #seletor-bairro button { padding: 2px 4px; font-size: 8.5px; }
+      body.tutorial-ativo #hud-pilulas,
       body.tutorial-ativo #pilula-rotina { display: none; }
       body.na-dungeon #chat-wrap { display: none !important; }
       body.na-quarto .hud-topo,
@@ -878,6 +936,7 @@
     #dungeon-vitoria.aberto { display: block; }
     .dung-vit-tit { font-size: 13px; font-weight: bold; color: #ffe9a8; margin-bottom: 4px; }
     .dung-vit-sub { font-size: 11px; color: #66ffe0; margin-bottom: 8px; }
+    .dung-vit-acoes { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
 
     #barra-dungeon { gap: 6px; }
     .skill-btn {
@@ -971,10 +1030,13 @@
     body.modo-reels #banner-tutorial,
     body.modo-reels #card-lote,
     body.modo-reels #card-obra,
+    body.modo-reels #card-guerra,
     body.modo-reels #dialogo-prefeito,
     body.modo-reels #painel-missoes,
     body.modo-reels #painel-lateral,
+    body.modo-reels #hud-pilulas,
     body.modo-reels #pilula-rotina,
+    body.modo-reels #seletor-bairro,
     body.modo-reels #dungeon-hud-topo,
     body.modo-reels #dungeon-vitoria,
     body.modo-reels #toast-eco {
@@ -1026,11 +1088,18 @@
     </div>
   </div>
 
-  <!-- Mini-indicador discreto da Rotina e Energia no Mapa -->
-  <button type="button" id="pilula-rotina" title="Abrir Rotina do Morador">
-    <span id="pil-fase">☀ Manhã · 18s</span>
-    <span class="pil-en" id="pil-energia">⚡ 10/10</span>
-  </button>
+  <!-- Mini-indicador discreto da Rotina e Seletor de Bairros no Mapa -->
+  <div id="hud-pilulas">
+    <button type="button" id="pilula-rotina" title="Abrir Rotina do Morador">
+      <span id="pil-fase">☀ Manhã · 18s</span>
+      <span class="pil-en" id="pil-energia">⚡ 10/10</span>
+    </button>
+    <div id="seletor-bairro" title="Trocar Bairro (24 lotes por bairro)">
+      <button type="button" id="btn-bairro-ant" aria-label="Bairro anterior">◀</button>
+      <span id="bairro-atual-lbl">Bairro #1</span>
+      <button type="button" id="btn-bairro-prox" aria-label="Próximo bairro">▶</button>
+    </div>
+  </div>
 
   <!-- Banner Compacto do Tutorial Guiado -->
   <div id="banner-tutorial">
@@ -1059,6 +1128,18 @@
     <div class="obra-btns">
       <button id="btn-contribuir-obra" class="ouro">🪙 Contribuir 5 Ouro (+10 XP · +15 Pts Clã)</button>
       <button id="btn-fechar-obra">Fechar</button>
+    </div>
+  </div>
+
+  <!-- Card Glass de Resultado da Guerra + Top 3 MVPs -->
+  <div id="card-guerra">
+    <div class="guerra-res-tit" id="guerra-res-tit">⚔ SOLARIS VENCEU A GUERRA!</div>
+    <div class="guerra-res-sub" id="guerra-res-sub">Placar Final · Solaris 0 × 0 Umbra</div>
+    <div class="guerra-mvps-tit">🏆 TOP 3 MVPs DA GUERRA</div>
+    <div class="guerra-mvps-lista" id="guerra-mvps-lista"></div>
+    <div class="guerra-acoes">
+      <button id="btn-card-guerra" class="acao">📸 Card 9:16</button>
+      <button id="btn-fechar-guerra" class="ouro">Fechar</button>
     </div>
   </div>
 
@@ -1295,7 +1376,8 @@
     <div class="carteira-box">
       <canvas id="canvas-carteira" width="480" height="720"></canvas>
       <div class="carteira-acoes">
-        <button id="btn-baixar-carteira" class="ouro">Baixar PNG (Stories)</button>
+        <button id="btn-baixar-carteira" class="ouro">Baixar Carteira</button>
+        <button id="btn-card-carteira" class="acao">📸 Card 9:16</button>
         <button id="btn-fechar-carteira">Fechar</button>
       </div>
     </div>
@@ -1347,7 +1429,10 @@
   <div id="dungeon-vitoria">
     <div class="dung-vit-tit" id="dung-vit-tit">🏆 LICH REI DA FENDA DERROTADO!</div>
     <div class="dung-vit-sub" id="dung-vit-sub">+150 Ouro · +80 XP · +50 Pontos pro Clã</div>
-    <button id="btn-dung-renascer" class="ouro">⚔ Lutar Novamente</button>
+    <div class="dung-vit-acoes">
+      <button id="btn-dung-renascer" class="ouro">⚔ Lutar Novamente</button>
+      <button id="btn-card-dungeon" class="acao">📸 Card 9:16</button>
+    </div>
   </div>
 
   <div id="dungeon-danos"></div>

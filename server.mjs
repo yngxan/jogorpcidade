@@ -178,6 +178,8 @@ function normalizarMorador(raw, anterior = null) {
   const trabalho = String(raw?.trabalho || anterior?.trabalho || 'fazendeiro').slice(0, 24);
   const faseRotina = String(raw?.faseRotina || anterior?.faseRotina || 'manha').slice(0, 16);
   const pos = sanitizarPos(raw?.pos) || anterior?.pos || null;
+  const pontosCla = Math.max(0, Math.round(Number(raw?.pontosCla ?? anterior?.pontosCla) || 0));
+  const ouro = Math.max(0, Math.round(Number(raw?.ouro ?? anterior?.ouro) || 0));
 
   return {
     arroba,
@@ -193,6 +195,8 @@ function normalizarMorador(raw, anterior = null) {
     trabalho,
     faseRotina,
     pos,
+    pontosCla,
+    ouro,
     avatar,
     atualizadoEm: Date.now(),
   };
@@ -240,6 +244,35 @@ function normalizarObras(raw) {
   };
 }
 
+function normalizarPlacar(raw, moradores = {}) {
+  if (raw && typeof raw === 'object' && (raw.solaris !== undefined || raw.umbra !== undefined)) {
+    return {
+      solaris: Math.max(0, Math.round(Number(raw.solaris) || 0)),
+      umbra: Math.max(0, Math.round(Number(raw.umbra) || 0)),
+    };
+  }
+  let solaris = 0;
+  let umbra = 0;
+  for (const m of Object.values(moradores)) {
+    if (m.faccao === 'umbra') umbra += Number(m.pontosCla) || 0;
+    else solaris += Number(m.pontosCla) || 0;
+  }
+  return { solaris, umbra };
+}
+
+function normalizarGuerra(raw) {
+  const dono = raw?.donoPrefeitura === 'solaris' || raw?.donoPrefeitura === 'umbra' ? raw.donoPrefeitura : 'neutra';
+  const imposto = Math.max(5, Math.min(20, Math.round(Number(raw?.imposto) || 10)));
+  const revolta = Math.max(0, Math.min(30, Math.round(Number(raw?.revolta ?? Math.round(((imposto - 5) / 15) * 30)))));
+  return {
+    donoPrefeitura: dono,
+    imposto,
+    revolta,
+    ultimaGuerra: raw?.ultimaGuerra || null,
+    topMvps: Array.isArray(raw?.topMvps) ? raw.topMvps.slice(0, 3) : [],
+  };
+}
+
 function carregarEstadoDisco() {
   const padrao = {
     moradores: {},
@@ -250,6 +283,8 @@ function carregarEstadoDisco() {
     },
     boss: normalizarBoss(null),
     obras: normalizarObras(null),
+    placar: { solaris: 0, umbra: 0 },
+    guerra: normalizarGuerra(null),
     atualizadoEm: Date.now(),
   };
 
@@ -286,6 +321,8 @@ function carregarEstadoDisco() {
       chats,
       boss: normalizarBoss(parsed.boss),
       obras: normalizarObras(parsed.obras),
+      placar: normalizarPlacar(parsed.placar, moradores),
+      guerra: normalizarGuerra(parsed.guerra),
       atualizadoEm: Number(parsed.atualizadoEm) || Date.now(),
     };
   } catch (err) {
@@ -341,16 +378,89 @@ function agendarSalvar(delayMs = 600) {
 }
 
 function calcularPlacar() {
-  let solaris = 0;
-  let umbra = 0;
-  for (const m of Object.values(estado.moradores)) {
-    if (m.faccao === 'umbra') umbra += 1;
-    else solaris += 1;
-  }
   return {
-    solaris,
-    umbra,
-    total: solaris + umbra,
+    solaris: estado.placar.solaris || 0,
+    umbra: estado.placar.umbra || 0,
+    total: Object.keys(estado.moradores).length,
+  };
+}
+
+function calcularTopMvps(limite = 3) {
+  return Object.values(estado.moradores)
+    .slice()
+    .sort((a, b) => {
+      const dp = (b.pontosCla || 0) - (a.pontosCla || 0);
+      if (dp !== 0) return dp;
+      const dn = (b.nivel || 1) - (a.nivel || 1);
+      if (dn !== 0) return dn;
+      return (b.nivelCasa || 1) - (a.nivelCasa || 1);
+    })
+    .slice(0, limite)
+    .map((m) => ({
+      arroba: m.arroba,
+      faccao: m.faccao,
+      pontosCla: m.pontosCla || 0,
+      nivel: m.nivel || 1,
+      classe: m.classe || 'mago',
+    }));
+}
+
+function somarPontosCla(arroba, faccao, pontos) {
+  const pts = Math.max(1, Math.min(300, Math.round(Number(pontos) || 0)));
+  if (!pts) return null;
+  const fac = faccao === 'umbra' ? 'umbra' : 'solaris';
+  const arr = normalizarArroba(arroba);
+  estado.placar[fac] = (estado.placar[fac] || 0) + pts;
+  const atual = estado.moradores[arr] || normalizarMorador({ arroba: arr, faccao: fac });
+  atual.pontosCla = (atual.pontosCla || 0) + pts;
+  atual.faccao = fac;
+  atual.atualizadoEm = Date.now();
+  estado.moradores[arr] = atual;
+  agendarSalvar();
+  return { arroba: arr, faccao: fac, pontos: pts };
+}
+
+function resolverGuerraServidor(impostoOpcional) {
+  if (Number.isFinite(Number(impostoOpcional))) {
+    const imp = Math.max(5, Math.min(20, Math.round(Number(impostoOpcional))));
+    estado.guerra.imposto = imp;
+    estado.guerra.revolta = Math.round(((imp - 5) / 15) * 30);
+  }
+  const sol = estado.placar.solaris || 0;
+  const umb = estado.placar.umbra || 0;
+  const dono = estado.guerra.donoPrefeitura;
+  const revolta = estado.guerra.revolta || 0;
+
+  const effSol = sol * (dono === 'solaris' ? (1 - revolta / 100) : 1);
+  const effUmb = umb * (dono === 'umbra' ? (1 - revolta / 100) : 1);
+
+  let vencedor;
+  if (Math.abs(effSol - effUmb) > 0.001) {
+    vencedor = effSol > effUmb ? 'solaris' : 'umbra';
+  } else {
+    // Desempate determinístico por soma de níveis dos moradores; persistindo empate, desafiante leva
+    let nvSol = 0, nvUmb = 0;
+    for (const m of Object.values(estado.moradores)) {
+      if (m.faccao === 'umbra') nvUmb += m.nivel || 1;
+      else nvSol += m.nivel || 1;
+    }
+    if (nvSol !== nvUmb) vencedor = nvSol > nvUmb ? 'solaris' : 'umbra';
+    else vencedor = dono === 'solaris' ? 'umbra' : 'solaris';
+  }
+
+  const topMvps = calcularTopMvps(3);
+  estado.guerra.donoPrefeitura = vencedor;
+  estado.guerra.ultimaGuerra = Date.now();
+  estado.guerra.topMvps = topMvps;
+  agendarSalvar();
+
+  return {
+    vencedor,
+    forcaSolaris: Math.round(effSol),
+    forcaUmbra: Math.round(effUmb),
+    placar: calcularPlacar(),
+    guerra: { ...estado.guerra },
+    topMvps,
   };
 }
 
@@ -395,9 +505,12 @@ const server = http.createServer((req, res) => {
   if (urlPath === '/api/estado') {
     const online = listarOnline();
     const placar = calcularPlacar();
+    const topMvps = calcularTopMvps(3);
     enviarJSON(res, 200, {
       ok: true,
       placar,
+      guerra: { ...estado.guerra },
+      topMvps,
       totalMoradores: placar.total,
       onlineCount: online.length,
       online,
@@ -468,11 +581,14 @@ function emitirPresenca(evento, arroba = null) {
 wss.on('connection', (cliente) => {
   const placarInicial = calcularPlacar();
   const onlineInicial = listarOnline();
+  const topMvpsInicial = calcularTopMvps(3);
   cliente.send({
     tipo: 'boas_vindas',
     onlineCount: onlineInicial.length,
     online: onlineInicial,
     placar: placarInicial,
+    guerra: { ...estado.guerra },
+    topMvps: topMvpsInicial,
     totalMoradores: placarInicial.total,
     boss: { ...estado.boss },
     obras: { ...estado.obras },
@@ -515,8 +631,9 @@ wss.on('connection', (cliente) => {
       });
 
       cliente.send({
-        tipo: 'placar',
+        tipo: 'placar_estado',
         placar,
+        topMvps: calcularTopMvps(3),
         totalMoradores: placar.total,
         onlineCount: online.length,
       });
@@ -541,9 +658,19 @@ wss.on('connection', (cliente) => {
       if (!arroba) return;
       const base = estado.moradores[arroba] || atual || null;
       const jogador = normalizarMorador({ ...(msg.jogador || {}), arroba }, base);
-      const mudouPlacar = !base || base.faccao !== jogador.faccao;
       estado.moradores[arroba] = jogador;
       sessoes.set(cliente, jogador);
+
+      let ganhouPontos = false;
+      if (base) {
+        const dNivel = Math.max(0, (jogador.nivel || 1) - (base.nivel || 1));
+        const dCasa = Math.max(0, (jogador.casaNivel || 1) - (base.casaNivel || 1));
+        const ptsEvo = dNivel * 10 + dCasa * 25;
+        if (ptsEvo > 0) {
+          somarPontosCla(arroba, jogador.faccao, ptsEvo);
+          ganhouPontos = true;
+        }
+      }
       agendarSalvar();
 
       wss.broadcast(
@@ -551,15 +678,45 @@ wss.on('connection', (cliente) => {
         (c) => c !== cliente
       );
 
-      if (mudouPlacar) {
+      if (ganhouPontos) {
         const placar = calcularPlacar();
         wss.broadcast({
-          tipo: 'placar',
+          tipo: 'placar_estado',
           placar,
+          topMvps: calcularTopMvps(3),
           totalMoradores: placar.total,
           onlineCount: listarOnline().length,
         });
       }
+      return;
+    }
+
+    if (msg.tipo === 'pontos_cla') {
+      const sessao = sessoes.get(cliente);
+      const resPts = somarPontosCla(
+        msg.arroba || sessao?.arroba,
+        msg.faccao || sessao?.faccao,
+        msg.pontos
+      );
+      if (!resPts) return;
+      const placar = calcularPlacar();
+      wss.broadcast({
+        tipo: 'placar_estado',
+        placar,
+        topMvps: calcularTopMvps(3),
+        ultimaAcao: resPts,
+        totalMoradores: placar.total,
+        onlineCount: listarOnline().length,
+      });
+      return;
+    }
+
+    if (msg.tipo === 'guerra_resolver') {
+      const resultado = resolverGuerraServidor(msg.imposto);
+      wss.broadcast({
+        tipo: 'guerra_resultado',
+        ...resultado,
+      });
       return;
     }
 
@@ -591,6 +748,7 @@ wss.on('connection', (cliente) => {
       if (estado.boss.hp <= 0) {
         estado.boss.derrotas += 1;
         estado.boss.ultimoMatador = arroba;
+        somarPontosCla(arroba, faccao, 50);
         agendarSalvar();
 
         wss.broadcast({
@@ -600,6 +758,11 @@ wss.on('connection', (cliente) => {
           faccao,
           skill,
           dano,
+        });
+        wss.broadcast({
+          tipo: 'placar_estado',
+          placar: calcularPlacar(),
+          topMvps: calcularTopMvps(3),
         });
 
         if (bossRespawnTimer) clearTimeout(bossRespawnTimer);
@@ -629,6 +792,7 @@ wss.on('connection', (cliente) => {
       const meta = estado.obras.meta || 100;
       const antes = estado.obras[faccao] || 0;
       estado.obras[faccao] = Math.min(meta, antes + valor);
+      somarPontosCla(arroba, faccao, Math.max(1, Math.min(50, valor * 3)));
       agendarSalvar();
 
       wss.broadcast({
@@ -637,6 +801,11 @@ wss.on('connection', (cliente) => {
         faccao,
         valor,
         autor: arroba,
+      });
+      wss.broadcast({
+        tipo: 'placar_estado',
+        placar: calcularPlacar(),
+        topMvps: calcularTopMvps(3),
       });
       return;
     }

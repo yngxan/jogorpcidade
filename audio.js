@@ -986,4 +986,41 @@ export const sfx = {
       oscEnv(f * 0.5, f * 0.5, 0.32, { wave: 'triangle', vol: 0.06, delay: d, eco: true });
     });
   },
+
+  // --- PASSO 3 (SPRINT 3): VITÓRIA DA GUERRA & CARD STORIES 9:16 ---
+  vitoriaGuerra() {
+    // Fanfarra épica de trombeta chiptune conquistando a Prefeitura (Si bemol Maior)
+    const trombeta = [
+      [349.23, 0.00, 0.09],  // F4
+      [349.23, 0.095, 0.09], // F4
+      [349.23, 0.19, 0.09],  // F4
+      [466.16, 0.29, 0.24],  // Bb4
+      [440.00, 0.54, 0.11],  // A4
+      [466.16, 0.66, 0.11],  // Bb4
+      [587.33, 0.78, 0.14],  // D5
+      [698.46, 0.93, 0.62],  // F5 (triunfo)
+    ];
+    trombeta.forEach(([f, d, dur]) => {
+      oscEnv(f, f, dur, { wave: 'sawtooth', vol: 0.13, delay: d, cutoff: 2600, eco: true });
+      oscEnv(f, f, dur, { wave: 'square', vol: 0.08, delay: d, cutoff: 3200 });
+    });
+    // Timpano grave nos acentos + acorde real de vitória
+    [0.0, 0.29, 0.93].forEach((d) => {
+      oscEnv(116.54, 52, 0.16, { wave: 'triangle', vol: 0.22, delay: d });
+    });
+    [233.08, 349.23, 466.16, 587.33].forEach((f) => {
+      oscEnv(f, f, 0.68, { wave: 'triangle', vol: 0.11, delay: 0.93, eco: true });
+    });
+  },
+
+  fotoCard() {
+    const p = pitchVar(0.03);
+    // Obturador duplo pixelado nítido
+    noiseEnv(0.028, { tipo: 'highpass', freqIni: 3600 * p, freqFim: 2200 * p, vol: 0.22 });
+    oscEnv(1600 * p, 900 * p, 0.025, { wave: 'triangle', vol: 0.12 });
+    noiseEnv(0.034, { tipo: 'bandpass', freqIni: 2900 * p, freqFim: 1400 * p, q: 1.5, vol: 0.22, delay: 0.045 });
+    // Brilho curto ao salvar o Card 9:16
+    oscEnv(1318.5 * p, 1318.5 * p, 0.14, { wave: 'sine', vol: 0.12, delay: 0.08, eco: true });
+    oscEnv(1975.5 * p, 1975.5 * p, 0.22, { wave: 'triangle', vol: 0.11, delay: 0.13, eco: true });
+  },
 };

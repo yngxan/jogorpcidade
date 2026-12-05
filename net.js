@@ -72,6 +72,8 @@ function empacotarJogador(jogador) {
     pet: String(av.pet || jogador.pet || 'nenhum'),
     trabalho: String(jogador.trabalho || 'fazendeiro'),
     faseRotina: String(jogador.faseRotina || 'manha'),
+    pontosCla: Math.max(0, Math.round(Number(jogador.pontosCla) || 0)),
+    ouro: Math.max(0, Math.round(Number(jogador.ouro) || 0)),
     pos: jogador.pos ? {
       x: Math.round(Number(jogador.pos.x || 0) * 100) / 100,
       y: Math.round(Number(jogador.pos.y || 0) * 100) / 100,
@@ -109,6 +111,8 @@ export function criarClienteRede() {
 
   const onlineMap = new Map();
   let placarAtual = null;
+  let guerraAtual = null;
+  let topMvpsAtual = [];
   let bossAtual = null;
   let obrasAtual = null;
   let totalMoradores = 0;
@@ -216,11 +220,14 @@ export function criarClienteRede() {
       if (msg.tipo === 'boas_vindas') {
         atualizarListaOnline(msg.online);
         if (msg.placar) placarAtual = msg.placar;
+        if (msg.guerra) guerraAtual = msg.guerra;
+        if (Array.isArray(msg.topMvps)) topMvpsAtual = msg.topMvps;
         if (msg.boss) bossAtual = msg.boss;
         if (msg.obras) obrasAtual = msg.obras;
         if (typeof msg.totalMoradores === 'number') totalMoradores = msg.totalMoradores;
         if (typeof msg.onlineCount === 'number') onlineCount = msg.onlineCount;
         emitir('presenca', { online: Array.from(onlineMap.values()), placar: placarAtual });
+        if (placarAtual) emitir('placar_estado', { placar: placarAtual, topMvps: topMvpsAtual });
         if (bossAtual) emitir('boss_estado', { boss: bossAtual });
         if (obrasAtual) emitir('obras_estado', { obras: obrasAtual });
         if (msg.chats?.global) {
@@ -252,11 +259,31 @@ export function criarClienteRede() {
         return;
       }
 
-      if (msg.tipo === 'placar') {
+      if (msg.tipo === 'placar' || msg.tipo === 'placar_estado') {
         if (msg.placar) placarAtual = msg.placar;
+        if (Array.isArray(msg.topMvps)) topMvpsAtual = msg.topMvps;
         if (typeof msg.totalMoradores === 'number') totalMoradores = msg.totalMoradores;
         if (typeof msg.onlineCount === 'number') onlineCount = msg.onlineCount;
-        emitir('placar', { placar: placarAtual });
+        emitir('placar_estado', {
+          placar: placarAtual,
+          topMvps: topMvpsAtual,
+          ultimaAcao: msg.ultimaAcao || null,
+        });
+        return;
+      }
+
+      if (msg.tipo === 'guerra_resultado') {
+        if (msg.placar) placarAtual = msg.placar;
+        if (msg.guerra) guerraAtual = msg.guerra;
+        if (Array.isArray(msg.topMvps)) topMvpsAtual = msg.topMvps;
+        emitir('guerra_resultado', {
+          vencedor: msg.vencedor,
+          forcaSolaris: msg.forcaSolaris,
+          forcaUmbra: msg.forcaUmbra,
+          placar: placarAtual,
+          guerra: guerraAtual,
+          topMvps: topMvpsAtual,
+        });
         return;
       }
 
@@ -416,6 +443,24 @@ export function criarClienteRede() {
     });
   }
 
+  function enviarPontosCla({ arroba, faccao, pontos } = {}) {
+    const p = Math.max(1, Math.min(300, Math.round(Number(pontos) || 0)));
+    if (!p) return false;
+    return enviarPacote({
+      tipo: 'pontos_cla',
+      arroba: arroba || jogadorAtual?.arroba || '@morador',
+      faccao: faccao === 'umbra' ? 'umbra' : (jogadorAtual?.faccao || 'solaris'),
+      pontos: p,
+    });
+  }
+
+  function enviarResolverGuerra({ imposto } = {}) {
+    return enviarPacote({
+      tipo: 'guerra_resolver',
+      imposto: Number.isFinite(Number(imposto)) ? Number(imposto) : undefined,
+    });
+  }
+
   function onEvento(cb) {
     if (typeof cb !== 'function') return () => {};
     ouvintes.add(cb);
@@ -428,6 +473,8 @@ export function criarClienteRede() {
       online: Array.from(onlineMap.values()),
       onlineCount,
       placar: placarAtual,
+      guerra: guerraAtual,
+      topMvps: topMvpsAtual,
       boss: bossAtual,
       obras: obrasAtual,
       totalMoradores,
@@ -441,6 +488,8 @@ export function criarClienteRede() {
     enviarChat,
     enviarAtaqueBoss,
     enviarContribuicaoObra,
+    enviarPontosCla,
+    enviarResolverGuerra,
     onEvento,
     status,
   };

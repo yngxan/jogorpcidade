@@ -6,7 +6,10 @@ import { criarMapaMuralha } from './mapa.js';
 import { criarSkin, criarPet, criarBossLich, criarBossAranha } from './skins3d.js';
 import { criarArenaDungeon } from './dungeon3d.js';
 import { criarVFX3D } from './vfx3d.js';
-import { TRABALHOS, NOMES_CASAS, criarMoradorEstado, desenharCarteiraCanvas, getObrasLocal, setObrasLocal } from './economia.js';
+import {
+  TRABALHOS, NOMES_CASAS, LOTES_POR_BAIRRO, MAX_BAIRROS,
+  criarMoradorEstado, desenharCarteiraCanvas, baixarCardStories, getObrasLocal, setObrasLocal,
+} from './economia.js';
 import { criarChat } from './chat.js';
 import { criarClienteRede } from './net.js';
 import { criarVFX } from './vfx.js';
@@ -274,6 +277,7 @@ const dungeonVitoria = document.getElementById('dungeon-vitoria');
 const dungVitTitEl = document.getElementById('dung-vit-tit');
 const dungVitSubEl = document.getElementById('dung-vit-sub');
 const btnDungRenascer = document.getElementById('btn-dung-renascer');
+const btnCardDungeon = document.getElementById('btn-card-dungeon');
 const dungeonDanosEl = document.getElementById('dungeon-danos');
 const cardLote = document.getElementById('card-lote');
 const gavetaDemo = document.getElementById('gaveta-demo');
@@ -292,6 +296,10 @@ const btnTrabalharEl = document.getElementById('btn-trabalhar');
 const pilulaRotinaEl = document.getElementById('pilula-rotina');
 const pilFaseEl = document.getElementById('pil-fase');
 const pilEnergiaEl = document.getElementById('pil-energia');
+const seletorBairroEl = document.getElementById('seletor-bairro');
+const bairroAtualLblEl = document.getElementById('bairro-atual-lbl');
+const btnBairroAnt = document.getElementById('btn-bairro-ant');
+const btnBairroProx = document.getElementById('btn-bairro-prox');
 const COOLDOWN_ROTINA_S = 15;
 const cooldownAcao = { treinar: 0, trabalhar: 0 };
 const ultimoSegCd = { treinar: -1, trabalhar: -1 };
@@ -378,6 +386,18 @@ window.addEventListener('reinos:obra', (e) => {
   else if (tipo === 'contribuir') sfx.contribuirObra();
 });
 
+window.addEventListener('reinos:guerra', (e) => {
+  if (e.detail?.tipo === 'vitoria') {
+    sfx.vitoriaGuerra();
+  }
+});
+
+window.addEventListener('reinos:card', (e) => {
+  if (e.detail?.tipo === 'stories') {
+    sfx.fotoCard();
+  }
+});
+
 // ============================================================
 // CHAT RETRÔ PS1 (GLOBAL + CLÃ COM TAGS DE LEVEL E CLASSE)
 // ============================================================
@@ -419,6 +439,36 @@ function sincronizarRede(opcoes = {}) {
   net.enviarEstado(snapshotRede(), opcoes);
 }
 
+function atualizarPlacarTopo(st = net.status()) {
+  if (!placarSolEl || !placarUmbEl) return;
+  if (st.estado === 'online' && st.placar) {
+    const lista = st.online || [];
+    const solOn = lista.filter((j) => j.faccao !== 'umbra').length;
+    const umbOn = lista.filter((j) => j.faccao === 'umbra').length;
+    placarSolEl.textContent = `SOLARIS · ${(st.placar.solaris || 0).toLocaleString('pt-BR')} (${solOn} on)`;
+    placarUmbEl.textContent = `UMBRA · ${(st.placar.umbra || 0).toLocaleString('pt-BR')} (${umbOn} on)`;
+  } else {
+    const e = morador.estado;
+    const ptsCla = e.pontosCla || 0;
+    placarSolEl.textContent = `SOLARIS · ${(62427 + (e.faccao === 'solaris' ? ptsCla : 0)).toLocaleString('pt-BR')}`;
+    placarUmbEl.textContent = `UMBRA · ${(58106 + (e.faccao === 'umbra' ? ptsCla : 0)).toLocaleString('pt-BR')}`;
+  }
+}
+
+function concederPontosCla(pontos, { enviarServidor = true } = {}) {
+  const pts = Math.max(0, Math.round(Number(pontos) || 0));
+  if (!pts) return 0;
+  const total = morador.ganharPontosCla(pts);
+  if (enviarServidor && net.status().estado === 'online') {
+    net.enviarPontosCla({
+      arroba: morador.estado.arroba,
+      faccao: morador.estado.faccao,
+      pontos: pts,
+    });
+  }
+  return total;
+}
+
 function atualizarPresencaHUD(st = net.status()) {
   if (hudOnlineEl && hudOnlineNumEl) {
     hudOnlineEl.className = `hud-online ${st.estado === 'online' ? 'online' : (st.estado === 'conectando' ? 'conectando' : '')}`.trim();
@@ -435,19 +485,7 @@ function atualizarPresencaHUD(st = net.status()) {
       hudOnlineEl.title = 'Modo local (offline) · Sem servidor multiplayer ativo';
     }
   }
-
-  if (placarSolEl && placarUmbEl) {
-    if (st.estado === 'online' && st.placar) {
-      const lista = st.online || [];
-      const solOn = lista.filter((j) => j.faccao !== 'umbra').length;
-      const umbOn = lista.filter((j) => j.faccao === 'umbra').length;
-      placarSolEl.textContent = `SOLARIS · ${st.placar.solaris} (${solOn} on)`;
-      placarUmbEl.textContent = `UMBRA · ${st.placar.umbra} (${umbOn} on)`;
-    } else {
-      placarSolEl.textContent = 'SOLARIS · 62.427';
-      placarUmbEl.textContent = 'UMBRA · 58.106';
-    }
-  }
+  atualizarPlacarTopo(st);
 }
 
 hudOnlineEl?.addEventListener('click', () => {
@@ -475,14 +513,39 @@ net.onEvento((ev) => {
   }
   if (ev.tipo === 'presenca' || ev.tipo === 'estado_jogador') {
     mapa.sincronizarJogadoresOnline(ev.status?.online || [], morador.estado.arroba);
+    const donoSrv = ev.status?.guerra?.donoPrefeitura;
+    if ((donoSrv === 'solaris' || donoSrv === 'umbra') && !mapa.estado.emGuerra && mapa.estado.prefeito !== donoSrv) {
+      mapa.aplicarResultadoGuerra({
+        vencedor: donoSrv,
+        imposto: ev.status.guerra.imposto,
+        revolta: ev.status.guerra.revolta,
+      });
+      atualizarHudGeral();
+    }
     atualizarPresencaHUD(ev.status);
     return;
   }
-  if (ev.tipo === 'placar' || ev.tipo === 'status') {
+  if (ev.tipo === 'placar' || ev.tipo === 'placar_estado' || ev.tipo === 'status') {
     if (ev.status?.estado === 'offline') {
       mapa.sincronizarJogadoresOnline([], morador.estado.arroba);
     }
     atualizarPresencaHUD(ev.status);
+    return;
+  }
+  if (ev.tipo === 'guerra_resultado') {
+    mapa.aplicarResultadoGuerra({
+      vencedor: ev.vencedor,
+      imposto: ev.guerra?.imposto,
+      revolta: ev.guerra?.revolta,
+    });
+    atualizarHudGeral();
+    mostrarResultadoGuerra({
+      vencedor: ev.vencedor,
+      forcaSolaris: ev.forcaSolaris,
+      forcaUmbra: ev.forcaUmbra,
+      placar: ev.placar,
+      mvps: ev.topMvps || [],
+    });
     return;
   }
   if (ev.tipo === 'boss_estado' && ev.boss) {
@@ -866,9 +929,89 @@ function contribuirObraAtual() {
 btnContribuirObra?.addEventListener('click', contribuirObraAtual);
 btnFecharObra?.addEventListener('click', () => abrirOverlayMapa(null));
 
+const cardGuerra = document.getElementById('card-guerra');
+const guerraResTitEl = document.getElementById('guerra-res-tit');
+const guerraResSubEl = document.getElementById('guerra-res-sub');
+const guerraMvpsListaEl = document.getElementById('guerra-mvps-lista');
+let ultimoResultadoGuerra = null;
+document.getElementById('btn-fechar-guerra')?.addEventListener('click', () => abrirOverlayMapa(null));
+document.getElementById('btn-card-guerra')?.addEventListener('click', () => {
+  sfx.clique();
+  const v = ultimoResultadoGuerra?.vencedor || (morador.estado.faccao === 'umbra' ? 'umbra' : 'solaris');
+  const claVenc = v === 'umbra' ? 'UMBRA' : 'SOLARIS';
+  const meuClaVenceu = morador.estado.faccao === v;
+  const titulo = meuClaVenceu ? `⚔ ${claVenc} VENCEU A GUERRA!` : `⚔ GUERRA DA MURALHA · ${claVenc}`;
+  const subtitulo = ultimoResultadoGuerra
+    ? `Solaris ${ultimoResultadoGuerra.solPts} × ${ultimoResultadoGuerra.umbPts} Umbra`
+    : 'Guerra pela Prefeitura';
+  baixarCardStories(morador.estado, { titulo, subtitulo, tema: 'guerra' });
+  toastEco('📸 Card 9:16 da Guerra salvo!');
+});
+
+function gerarMvpsLocais() {
+  const e = morador.estado;
+  const lista = [
+    {
+      arroba: e.arroba,
+      faccao: e.faccao,
+      pontosCla: e.pontosCla || 0,
+      nivel: e.nivel || 1,
+    },
+    { arroba: '@bia.forja', faccao: 'solaris', pontosCla: 45, nivel: 7 },
+    { arroba: '@kauan_umbra', faccao: 'umbra', pontosCla: 40, nivel: 6 },
+    { arroba: '@leo_sol', faccao: 'solaris', pontosCla: 35, nivel: 8 },
+  ];
+  const porArroba = new Map();
+  for (const item of lista) {
+    if (!porArroba.has(item.arroba)) porArroba.set(item.arroba, item);
+  }
+  return Array.from(porArroba.values())
+    .sort((a, b) => (b.pontosCla - a.pontosCla) || (b.nivel - a.nivel))
+    .slice(0, 3);
+}
+
+function mostrarResultadoGuerra({ vencedor, forcaSolaris, forcaUmbra, placar, mvps } = {}) {
+  const v = vencedor === 'umbra' ? 'umbra' : 'solaris';
+  const listaMvps = Array.isArray(mvps) && mvps.length > 0 ? mvps.slice(0, 3) : gerarMvpsLocais();
+  const solPts = placar?.solaris ?? forcaSolaris ?? 0;
+  const umbPts = placar?.umbra ?? forcaUmbra ?? 0;
+  ultimoResultadoGuerra = { vencedor: v, solPts, umbPts };
+
+  if (cardGuerra) {
+    cardGuerra.classList.toggle('umbra', v === 'umbra');
+  }
+  if (guerraResTitEl) {
+    guerraResTitEl.textContent = v === 'umbra' ? '⚔ UMBRA TOMOU A PREFEITURA!' : '⚔ SOLARIS TOMOU A PREFEITURA!';
+  }
+  if (guerraResSubEl) {
+    guerraResSubEl.textContent = `Placar: Solaris ${solPts} × ${umbPts} Umbra · Imposto ${mapa.estado.imposto}%`;
+  }
+  if (guerraMvpsListaEl) {
+    guerraMvpsListaEl.textContent = '';
+    const medalhas = ['🥇', '🥈', '🥉'];
+    listaMvps.forEach((m, i) => {
+      const row = document.createElement('div');
+      row.className = `guerra-mvp-row ${m.faccao === 'umbra' ? 'umbra' : 'solaris'}`;
+      const esq = document.createElement('span');
+      esq.textContent = `${medalhas[i] || '•'} ${m.arroba} (Nv.${m.nivel || 1})`;
+      const dir = document.createElement('span');
+      dir.style.color = '#ffe9a8';
+      dir.textContent = `${m.pontosCla || 0} pts`;
+      row.append(esq, dir);
+      guerraMvpsListaEl.appendChild(row);
+    });
+  }
+
+  abrirOverlayMapa('guerra');
+  window.dispatchEvent(new CustomEvent('reinos:guerra', {
+    detail: { tipo: 'vitoria', vencedor: v, mvps: listaMvps },
+  }));
+}
+
 function abrirOverlayMapa(qual) {
   const tinhaAberto = cardLote?.classList.contains('aberto')
     || cardObra?.classList.contains('aberto')
+    || cardGuerra?.classList.contains('aberto')
     || dialogoPrefeito?.classList.contains('aberto')
     || gavetaDemo?.classList.contains('aberto')
     || painelMissoes?.classList.contains('aberto');
@@ -877,12 +1020,14 @@ function abrirOverlayMapa(qual) {
   }
   if (qual !== 'lote') cardLote?.classList.remove('aberto');
   if (qual !== 'obra') cardObra?.classList.remove('aberto');
+  if (qual !== 'guerra') cardGuerra?.classList.remove('aberto');
   if (qual !== 'prefeito') fecharDialogoPrefeito();
   if (qual !== 'demo') gavetaDemo?.classList.remove('aberto');
   if (qual !== 'missoes') painelMissoes?.classList.remove('aberto');
 
   if (qual === 'lote') cardLote?.classList.add('aberto');
   else if (qual === 'obra') cardObra?.classList.add('aberto');
+  else if (qual === 'guerra') cardGuerra?.classList.add('aberto');
   else if (qual === 'prefeito') dialogoPrefeito?.classList.add('aberto');
   else if (qual === 'demo') gavetaDemo?.classList.add('aberto');
   else if (qual === 'missoes') {
@@ -1213,10 +1358,26 @@ const ROTULO_FOCO = {
   obra: '+Clã',
 };
 
+function atualizarSeletorBairro() {
+  const b = mapa.getBairroAtual ? mapa.getBairroAtual() : 1;
+  seletorBairroEl?.classList.toggle('oculta', tela !== 'mapa');
+  if (bairroAtualLblEl) bairroAtualLblEl.textContent = `Bairro #${b}`;
+  if (btnBairroAnt) btnBairroAnt.disabled = b <= 1;
+  if (btnBairroProx) btnBairroProx.disabled = b >= MAX_BAIRROS;
+}
+
+function trocarBairroMapa(novoBairro) {
+  const b = mapa.setBairroAtual(novoBairro);
+  atualizarSeletorBairro();
+  if (cardLote?.classList.contains('aberto')) abrirOverlayMapa(null);
+  return b;
+}
+
 function atualizarPilulaRotina() {
   if (!pilulaRotinaEl) return;
   const mostrar = tela === 'mapa';
   pilulaRotinaEl.classList.toggle('oculta', !mostrar);
+  seletorBairroEl?.classList.toggle('oculta', !mostrar);
   if (!mostrar) return;
   const prog = mapa.getProgressoFase();
   const ROTULO_CURTO = {
@@ -1303,17 +1464,14 @@ function atualizarHudGeral() {
     noite: '🌙 NOITE · EM CASA',
   };
   const faseTxt = ROTULO_FASE[me.faseRotina] || ROTULO_FASE.manha;
+  const loteGlobalJogador = (e.bairro - 1) * LOTES_POR_BAIRRO + e.loteLocal + 1;
   if (sub) {
     sub.textContent = tela === 'mapa'
-      ? `${faseTxt} · ${e.arroba} (${e.faccao.toUpperCase()} · Lote #${e.loteLocal + 1})`
+      ? `${faseTxt} · ${e.arroba} (${e.faccao.toUpperCase()} · B${e.bairro} · Lote #${loteGlobalJogador})`
       : `${e.arroba} · ${e.faccao.toUpperCase()} · Nv.${e.nivel} · ${e.ouro} Ouro`;
   }
 
-  const ptsCla = e.pontosCla || 0;
-  const placarSol = document.querySelector('.placar-lado.sol');
-  const placarUmb = document.querySelector('.placar-lado.umb');
-  if (placarSol) placarSol.textContent = `SOLARIS · ${(62427 + (e.faccao === 'solaris' ? ptsCla : 0)).toLocaleString('pt-BR')}`;
-  if (placarUmb) placarUmb.textContent = `UMBRA · ${(58106 + (e.faccao === 'umbra' ? ptsCla : 0)).toLocaleString('pt-BR')}`;
+  atualizarPlacarTopo();
 
   // Aba Rotina
   const elArr = document.getElementById('eco-arroba');
@@ -1403,11 +1561,13 @@ function mostrarCardLote(lote) {
   const sub = document.getElementById('lote-sub');
   const btns = document.getElementById('lote-btns');
   const claNome = lote.faccao === 'solaris' ? 'Cidade Solaris' : 'Cidade Umbra';
+  const bairroLote = lote.bairro || (mapa.getBairroAtual ? mapa.getBairroAtual() : 1);
+  const numGlobal = lote.numeroGlobal || ((bairroLote - 1) * LOTES_POR_BAIRRO + lote.loteLocal + 1);
   btns.innerHTML = '';
 
   if (lote.ehJogador) {
     const casaNome = NOMES_CASAS[Math.min(2, (lote.nivelCasa || 1) - 1)];
-    tit.textContent = `${lote.dono} · SUA CASA (Lote #${lote.loteLocal + 1})`;
+    tit.textContent = `${lote.dono} · SUA CASA (Lote #${numGlobal})`;
     sub.textContent = `${claNome} · Bairro #${morador.estado.bairro} · ${casaNome}`;
 
     const bEntrar = document.createElement('button');
@@ -1425,10 +1585,10 @@ function mostrarCardLote(lote) {
 
     btns.append(bEntrar, bCart, bFechar);
   } else if (!lote.ocupado) {
-    tit.textContent = `VAGUINHA LIVRE #${lote.loteLocal + 1}`;
-    sub.textContent = `Terreno disponível em ${claNome}`;
+    tit.textContent = `VAGUINHA LIVRE #${numGlobal}`;
+    sub.textContent = `Terreno disponível em ${claNome} · Bairro #${bairroLote}`;
 
-    if (lote.faccao === morador.estado.faccao) {
+    if (lote.faccao === morador.estado.faccao && bairroLote === morador.estado.bairro) {
       const bMover = document.createElement('button');
       bMover.className = tutorialPasso === 2 ? 'acao pulsa-ouro' : 'acao';
       bMover.textContent = tutorialPasso === 2 ? '🔨 Construir Minha Casa aqui' : '🔨 Construir / Mover Minha Casa pra cá';
@@ -1456,14 +1616,27 @@ function mostrarCardLote(lote) {
         }
       });
       btns.appendChild(bMover);
+    } else if (lote.faccao === morador.estado.faccao && bairroLote !== morador.estado.bairro) {
+      const bMeuBairro = document.createElement('button');
+      bMeuBairro.className = 'ouro';
+      bMeuBairro.textContent = `🏠 Ir pro meu Bairro (#${morador.estado.bairro})`;
+      bMeuBairro.addEventListener('click', () => {
+        setSeguirBoneco(false);
+        const res = focarLoteSincronizado(morador.estado.faccao, false);
+        if (res) {
+          vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 12.0, pitch: 0.45 };
+          mostrarCardLote(res.lote);
+        }
+      });
+      btns.appendChild(bMeuBairro);
     }
     const bFechar = document.createElement('button');
     bFechar.textContent = 'Fechar';
     bFechar.addEventListener('click', () => abrirOverlayMapa(null));
     btns.appendChild(bFechar);
   } else {
-    tit.textContent = `${lote.dono} · Lote #${lote.loteLocal + 1}`;
-    sub.textContent = `Vizinho em ${claNome} · ${NOMES_CASAS[Math.min(2, (lote.nivelCasa || 1) - 1)]}`;
+    tit.textContent = `${lote.dono} · Lote #${numGlobal}`;
+    sub.textContent = `Vizinho em ${claNome} · Bairro #${bairroLote} · ${NOMES_CASAS[Math.min(2, (lote.nivelCasa || 1) - 1)]}`;
     const bFechar = document.createElement('button');
     bFechar.textContent = 'Fechar';
     bFechar.addEventListener('click', () => abrirOverlayMapa(null));
@@ -2080,6 +2253,7 @@ function derrotarJogadorDungeon(mensagem = '💀 Derrotado! Desvie das áreas ve
     btnDungRenascer.textContent = '⏳ Voltando ao Mapa...';
     btnDungRenascer.disabled = true;
   }
+  if (btnCardDungeon) btnCardDungeon.style.display = 'none';
   if (tela === 'dungeon') {
     dungeonVitoria?.classList.add('aberto');
     toastEco(mensagem);
@@ -2239,11 +2413,14 @@ function derrotarBossDungeon(skill, dano, opcoes = {}) {
     btnDungRenascer.textContent = '⚔ Lutar Novamente';
     btnDungRenascer.disabled = false;
   }
+  if (btnCardDungeon) btnCardDungeon.style.display = '';
 
   if (ehMeuGolpe) {
     morador.ganharOuro(cfg.ouro);
     const { subiu } = morador.ganharXP(cfg.xp);
-    morador.ganharPontosCla(cfg.pontos);
+    concederPontosCla(cfg.pontos, {
+      enviarServidor: cfg.andar !== 1 || net.status().estado !== 'online',
+    });
     atualizarHudGeral();
     sincronizarBonecoMapa();
     if (subiu) {
@@ -2764,13 +2941,18 @@ function abrirTela(novaTela) {
   sincronizarMusicaContexto();
 }
 
-function focarLoteSincronizado(faccao = morador.estado.faccao, animar = false) {
+function focarLoteSincronizado(faccao = morador.estado.faccao, animar = false, opcoes = {}) {
+  if (!opcoes?.manterBairro && mapa.setBairroAtual) {
+    mapa.setBairroAtual(morador.estado.bairro);
+    atualizarSeletorBairro();
+  }
   const res = mapa.focarJogador(
     morador.estado.arroba,
     faccao,
     morador.estado.loteLocal,
     morador.estado.nivelCasa,
-    animar
+    animar,
+    morador.estado.bairro
   );
   if (res?.lote && res.lote.loteLocal !== morador.estado.loteLocal) {
     morador.setLoteLocal(res.lote.loteLocal);
@@ -2851,6 +3033,18 @@ document.getElementById('btn-ir-minha-casa')?.addEventListener('click', () => {
   }
 });
 
+btnBairroAnt?.addEventListener('click', () => {
+  sfx.clique();
+  const atual = mapa.getBairroAtual ? mapa.getBairroAtual() : 1;
+  trocarBairroMapa(atual - 1);
+});
+
+btnBairroProx?.addEventListener('click', () => {
+  sfx.clique();
+  const atual = mapa.getBairroAtual ? mapa.getBairroAtual() : 1;
+  trocarBairroMapa(atual + 1);
+});
+
 btnMissoesEl?.addEventListener('click', () => {
   abrirOverlayMapa(painelMissoes?.classList.contains('aberto') ? null : 'missoes');
 });
@@ -2897,6 +3091,16 @@ document.getElementById('btn-dung-renascer')?.addEventListener('click', () => {
   }
   sfx.bossLich();
   renascerBossDungeon();
+});
+btnCardDungeon?.addEventListener('click', () => {
+  sfx.clique();
+  const titulo = combateDungeon.andar === 2 ? '🕷 DERROTEI A RAINHA ARANHA' : '👑 DERROTEI O LICH REI';
+  baixarCardStories(morador.estado, {
+    titulo,
+    subtitulo: getBossCfg().nome,
+    tema: 'dungeon',
+  });
+  toastEco('📸 Card 9:16 salvo! Poste nos Stories!');
 });
 document.querySelectorAll('#dung-andares .dung-andar-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -3047,6 +3251,13 @@ mapa.setAoConcluirFase((faseConcluida) => {
     } else if (faseConcluida === 'noite') {
       const msg = res.energiaGanho > 0 ? `+${res.energiaGanho} ⚡ Descanso` : `+${res.pontosClaGanho} Clã (Auto)`;
       mostrarPopupFlutuante(msg, '#9effa8');
+      if (res.pontosClaGanho > 0 && net.status().estado === 'online') {
+        net.enviarPontosCla({
+          arroba: morador.estado.arroba,
+          faccao: morador.estado.faccao,
+          pontos: res.pontosClaGanho,
+        });
+      }
     }
   }
 
@@ -3154,6 +3365,14 @@ document.getElementById('btn-baixar-carteira')?.addEventListener('click', () => 
   link.href = canvasCarteira.toDataURL('image/png');
   link.click();
 });
+document.getElementById('btn-card-carteira')?.addEventListener('click', () => {
+  sfx.clique();
+  baixarCardStories(morador.estado, {
+    titulo: 'MORADOR DA MURALHA',
+    tema: 'morador',
+  });
+  toastEco('📸 Card 9:16 salvo! Poste nos Stories!');
+});
 
 // Gaveta ⚙ Demo (fechada por padrão — só pra testes e gravação de Reels!)
 const toggleDemo = () => {
@@ -3189,10 +3408,36 @@ document.getElementById('demo-guerra')?.addEventListener('click', () => {
   abrirOverlayMapa(null);
   vooAlvo = { x: 0, y: 1.4, z: 0, dist: 23.0, pitch: 0.50 };
   sfx.guerra();
-  mapa.iniciarGuerra(() => {
+
+  const stRede = net.status();
+  const ehOnline = stRede.estado === 'online';
+  let forcaSolaris = 45;
+  let forcaUmbra = 40;
+  if (ehOnline && stRede.placar) {
+    forcaSolaris = stRede.placar.solaris || 0;
+    forcaUmbra = stRede.placar.umbra || 0;
+  } else {
+    const e = morador.estado;
+    const minhaForca = (e.pontosCla || 0) + (e.nivel || 1) * 10;
+    if (e.faccao === 'umbra') forcaUmbra = Math.max(forcaUmbra, minhaForca + 40);
+    else forcaSolaris = Math.max(forcaSolaris, minhaForca + 45);
+  }
+
+  mapa.iniciarGuerra((me) => {
     atualizarHudGeral();
     sincronizarMusicaContexto();
-  });
+    if (net.status().estado === 'online') {
+      net.enviarResolverGuerra({ imposto: me.imposto });
+    } else {
+      mostrarResultadoGuerra({
+        vencedor: me.vencedorUltimo,
+        forcaSolaris: me.forcaSolarisUltimo,
+        forcaUmbra: me.forcaUmbraUltimo,
+        placar: { solaris: forcaSolaris, umbra: forcaUmbra },
+        mvps: gerarMvpsLocais(),
+      });
+    }
+  }, { forcaSolaris, forcaUmbra });
   atualizarHudGeral();
   sincronizarMusicaContexto();
 });

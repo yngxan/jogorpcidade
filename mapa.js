@@ -1223,7 +1223,16 @@ export function criarMapaMuralha(opcoes = {}) {
   const marcadorJogador = registrarMarcador('jogador', '@yngxan', new THREE.Vector3(0, 5, 0), 'jogador');
   marcadorJogador.ativo = false;
 
+  const MAX_BAIRROS = 99;
+  let bairroAtual = 1;
+  let jogadorInfo = null; // { arroba, faccao, loteLocal, bairro, nivelCasa }
   let loteJogadorAtual = null;
+
+  function normalizarBairroMapa(numBairro) {
+    const n = Math.trunc(Number(numBairro));
+    if (!Number.isFinite(n) || n < 1) return 1;
+    return Math.min(MAX_BAIRROS, n);
+  }
 
   for (const faccao of ['solaris', 'umbra']) {
     const isSol = faccao === 'solaris';
@@ -1267,6 +1276,8 @@ export function criarMapaMuralha(opcoes = {}) {
         id: `${faccao}_${idx}`,
         faccao,
         loteLocal: idx,
+        bairro: bairroAtual,
+        numeroGlobal: idx + 1,
         x,
         z,
         ocupado: ocupadoInicial,
@@ -1274,6 +1285,7 @@ export function criarMapaMuralha(opcoes = {}) {
         ehJogador: false,
         nivelCasa: nivelInicial,
         animSubir: 0,
+        _nivelVisual: 0,
         root,
         vagaGrupo,
         casaContainer,
@@ -1282,21 +1294,30 @@ export function criarMapaMuralha(opcoes = {}) {
       };
 
       function reconstruirVisual(animar = false) {
-        while (casaContainer.children.length > 0) casaContainer.remove(casaContainer.children[0]);
         if (loteObj.ocupado) {
           vagaGrupo.visible = false;
           marcadorVaga.ativo = false;
-          const m = construirMeshCasa(loteObj.matTelh, loteObj.nivelCasa || 1);
-          m.rotation.y = z > 0 ? Math.PI : 0;
-          casaContainer.add(m);
+          const nv = loteObj.nivelCasa || 1;
+          if (loteObj._nivelVisual !== nv || casaContainer.children.length === 0 || animar) {
+            while (casaContainer.children.length > 0) casaContainer.remove(casaContainer.children[0]);
+            const m = construirMeshCasa(loteObj.matTelh, nv);
+            m.rotation.y = z > 0 ? Math.PI : 0;
+            casaContainer.add(m);
+            loteObj._nivelVisual = nv;
+          }
           if (animar) {
             loteObj.animSubir = 1.0;
             casaContainer.scale.y = 0.05;
           } else {
+            loteObj.animSubir = 0;
             casaContainer.scale.y = 1.0;
           }
         } else {
+          while (casaContainer.children.length > 0) casaContainer.remove(casaContainer.children[0]);
+          loteObj._nivelVisual = 0;
+          loteObj.animSubir = 0;
           vagaGrupo.visible = true;
+          marcadorVaga.texto = `VAGA #${loteObj.numeroGlobal}`;
           marcadorVaga.ativo = true;
         }
       }
@@ -1310,41 +1331,97 @@ export function criarMapaMuralha(opcoes = {}) {
     });
   }
 
-  function focarJogador(arroba, faccao, loteLocal, nivelCasa = 1, animar = true) {
+  function aplicarBairroNosLotes(animarJogador = false) {
     const total = coordsLotes.length;
-    const idxNorm = ((Math.trunc(Number(loteLocal) || 0) % total) + total) % total;
-    if (loteJogadorAtual && loteJogadorAtual.dono === arroba) {
-      loteJogadorAtual.ehJogador = false;
-      if (loteJogadorAtual.loteLocal !== idxNorm || loteJogadorAtual.faccao !== faccao) {
-        loteJogadorAtual.ocupado = false;
-        loteJogadorAtual.dono = null;
-        loteJogadorAtual.reconstruirVisual(false);
+    loteJogadorAtual = null;
+
+    for (const l of lotes) {
+      const idx = l.loteLocal;
+      const isSol = l.faccao === 'solaris';
+      const viz = isSol ? VIZINHOS_SOL : VIZINHOS_UMB;
+      l.bairro = bairroAtual;
+      l.numeroGlobal = (bairroAtual - 1) * total + idx + 1;
+
+      const ehLoteDoJogador = !!(
+        jogadorInfo
+        && bairroAtual === jogadorInfo.bairro
+        && l.faccao === jogadorInfo.faccao
+        && l.loteLocal === jogadorInfo.loteLocal
+      );
+
+      if (ehLoteDoJogador) {
+        const eraNovo = !l.ocupado || !l.ehJogador || l.nivelCasa !== jogadorInfo.nivelCasa;
+        l.ocupado = true;
+        l.dono = jogadorInfo.arroba;
+        l.ehJogador = true;
+        l.nivelCasa = jogadorInfo.nivelCasa || 1;
+        loteJogadorAtual = l;
+        l.reconstruirVisual(animarJogador && eraNovo);
+      } else {
+        l.ehJogador = false;
+        if (bairroAtual === 1) {
+          const ocupado = idx < 16;
+          l.ocupado = ocupado;
+          l.dono = ocupado ? viz[idx % viz.length] : null;
+          l.nivelCasa = ocupado ? (idx < 3 ? 2 : 1) : 0;
+        } else {
+          const semente = bairroAtual * 37 + idx * 13 + (isSol ? 5 : 11);
+          const ocupado = bairroAtual <= 4 ? (semente % 3 !== 0) : (semente % 2 === 0);
+          l.ocupado = ocupado;
+          l.dono = ocupado ? viz[(idx + bairroAtual * 5) % viz.length] : null;
+          l.nivelCasa = ocupado ? (semente % 7 === 0 ? 2 : 1) : 0;
+        }
+        l.reconstruirVisual(false);
       }
     }
 
-    const alvo = lotes.find((l) => l.faccao === faccao && l.loteLocal === idxNorm)
-      || lotes.find((l) => l.faccao === faccao && !l.ocupado)
-      || lotes.find((l) => l.faccao === faccao);
+    if (loteJogadorAtual && jogadorInfo) {
+      beaconGrupo.visible = true;
+      beaconGrupo.position.set(loteJogadorAtual.x, 0, loteJogadorAtual.z);
+      beaconMat.color.setHex(jogadorInfo.faccao === 'solaris' ? 0xffc844 : 0x55ffe0);
 
-    if (!alvo) return null;
-    const eraNovo = !alvo.ocupado || !alvo.ehJogador || alvo.nivelCasa !== nivelCasa;
-    alvo.ocupado = true;
-    alvo.dono = arroba;
-    alvo.ehJogador = true;
-    alvo.nivelCasa = nivelCasa;
-    alvo.reconstruirVisual(animar && eraNovo);
-    loteJogadorAtual = alvo;
+      marcadorJogador.ativo = true;
+      marcadorJogador.texto = `${jogadorInfo.arroba} · LOTE #${loteJogadorAtual.numeroGlobal}`;
+      marcadorJogador.estilo = jogadorInfo.faccao === 'solaris' ? 'jogador_sol' : 'jogador_umb';
+      const nv = loteJogadorAtual.nivelCasa || 1;
+      marcadorJogador.pos.set(loteJogadorAtual.x, nv === 3 ? 7.4 : (nv === 2 ? 5.2 : 4.2), loteJogadorAtual.z);
+    } else {
+      beaconGrupo.visible = false;
+      marcadorJogador.ativo = false;
+    }
+  }
 
-    beaconGrupo.visible = true;
-    beaconGrupo.position.set(alvo.x, 0, alvo.z);
-    beaconMat.color.setHex(faccao === 'solaris' ? 0xffc844 : 0x55ffe0);
+  function setBairroAtual(numBairro) {
+    bairroAtual = normalizarBairroMapa(numBairro);
+    aplicarBairroNosLotes(false);
+    return bairroAtual;
+  }
 
-    marcadorJogador.ativo = true;
-    marcadorJogador.texto = `${arroba} · LOTE #${alvo.loteLocal + 1}`;
-    marcadorJogador.estilo = faccao === 'solaris' ? 'jogador_sol' : 'jogador_umb';
-    marcadorJogador.pos.set(alvo.x, nivelCasa === 3 ? 7.4 : (nivelCasa === 2 ? 5.2 : 4.2), alvo.z);
+  function getBairroAtual() {
+    return bairroAtual;
+  }
 
-    return { x: alvo.x, z: alvo.z, lote: alvo };
+  function focarJogador(arroba, faccao, loteLocal, nivelCasa = 1, animar = true, bairro = jogadorInfo?.bairro ?? 1) {
+    const total = coordsLotes.length;
+    const idxNorm = ((Math.trunc(Number(loteLocal) || 0) % total) + total) % total;
+    const bairroNorm = normalizarBairroMapa(bairro);
+    jogadorInfo = {
+      arroba,
+      faccao,
+      loteLocal: idxNorm,
+      bairro: bairroNorm,
+      nivelCasa: nivelCasa || 1,
+    };
+
+    aplicarBairroNosLotes(animar);
+
+    if (loteJogadorAtual) {
+      return { x: loteJogadorAtual.x, z: loteJogadorAtual.z, lote: loteJogadorAtual };
+    }
+
+    const lado = faccao === 'solaris' ? -1 : 1;
+    const [cx, cz] = coordsLotes[idxNorm] || [15.6, -3.6];
+    return { x: lado * cx, z: cz, lote: null };
   }
 
   function selecionarPorRay(raycaster) {
@@ -2148,13 +2225,25 @@ export function criarMapaMuralha(opcoes = {}) {
     estado.revolta = Math.round(((estado.imposto - 5) / 15) * 30);
   }
 
-  function iniciarGuerra(onFim) {
+  function iniciarGuerra(onFim, opts = {}) {
     if (estado.emGuerra) return;
     estado.emGuerra = true;
     estado.guerraT = 6.2;
     estado.onFim = onFim;
+    estado.opcoesGuerra = opts || {};
     aoEvento('guerra', { x: 0, y: 3.0, z: 0 });
     atualizarMarcadorBonecoJogador();
+  }
+
+  function aplicarResultadoGuerra({ vencedor, imposto, revolta } = {}) {
+    const v = vencedor === 'umbra' ? 'umbra' : (vencedor === 'solaris' ? 'solaris' : 'neutro');
+    if (Number.isFinite(Number(imposto))) setImposto(Number(imposto));
+    if (Number.isFinite(Number(revolta))) estado.revolta = Math.max(0, Math.min(30, Math.round(Number(revolta))));
+    if (v === 'solaris' || v === 'umbra') {
+      aplicarCorPrefeitura(v);
+      estado.ultimoResultado = `${v === 'solaris' ? 'CIDADE SOLARIS' : 'CIDADE UMBRA'} tomou a Prefeitura!`;
+      estado.vencedorUltimo = v;
+    }
   }
 
   function setPrefeitoFalando(ativo) {
@@ -2481,12 +2570,22 @@ export function criarMapaMuralha(opcoes = {}) {
       if (estado.guerraT <= 0) {
         estado.emGuerra = false;
         for (const p of poeiras) p.mesh.visible = false;
-        const chanceSol = estado.prefeito === 'neutro'
-          ? 0.5
-          : (estado.prefeito === 'solaris'
-              ? 0.52 - (estado.revolta / 100)
-              : 0.48 + (estado.revolta / 100));
-        const vencedor = Math.random() < chanceSol ? 'solaris' : 'umbra';
+        const opts = estado.opcoesGuerra || {};
+        const fSol = Math.max(0, Number(opts.forcaSolaris ?? 50));
+        const fUmb = Math.max(0, Number(opts.forcaUmbra ?? 50));
+        const effSol = fSol * (estado.prefeito === 'solaris' ? (1 - estado.revolta / 100) : 1);
+        const effUmb = fUmb * (estado.prefeito === 'umbra' ? (1 - estado.revolta / 100) : 1);
+        let vencedor;
+        if (opts.vencedorForcado === 'solaris' || opts.vencedorForcado === 'umbra') {
+          vencedor = opts.vencedorForcado;
+        } else if (Math.abs(effSol - effUmb) > 0.001) {
+          vencedor = effSol > effUmb ? 'solaris' : 'umbra';
+        } else {
+          vencedor = estado.prefeito === 'solaris' ? 'umbra' : 'solaris';
+        }
+        estado.vencedorUltimo = vencedor;
+        estado.forcaSolarisUltimo = Math.round(effSol);
+        estado.forcaUmbraUltimo = Math.round(effUmb);
         aplicarCorPrefeitura(vencedor);
         aoEvento('vitoria', { x: 0, y: 6.0, z: 0, vencedor });
         if (vfx) {
@@ -2548,6 +2647,8 @@ export function criarMapaMuralha(opcoes = {}) {
     lotes,
     marcadores,
     focarJogador,
+    setBairroAtual,
+    getBairroAtual,
     selecionarPorRay,
     setBeaconTutorial,
     setImposto,
@@ -2564,6 +2665,7 @@ export function criarMapaMuralha(opcoes = {}) {
     getPosBonecoJogador,
     setPrefeitoFalando,
     iniciarGuerra,
+    aplicarResultadoGuerra,
     entradaDungeon,
     posDungeon,
     atualizar,

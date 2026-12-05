@@ -44,6 +44,7 @@ export function setObrasLocal(patch) {
   return prox;
 }
 export const LOTES_POR_BAIRRO = 24;
+export const MAX_BAIRROS = 99;
 export const FOCOS_ROTINA = ['auto', 'ouro', 'xp', 'dungeon', 'obra'];
 
 function energiaMaxPorNivel(nivel) {
@@ -56,6 +57,12 @@ export function normalizarLoteLocal(idx) {
   return ((n % LOTES_POR_BAIRRO) + LOTES_POR_BAIRRO) % LOTES_POR_BAIRRO;
 }
 
+export function normalizarBairro(b) {
+  const n = Math.trunc(Number(b));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(MAX_BAIRROS, n);
+}
+
 export function hashArroba(arroba) {
   const s = (arroba || '@morador').toLowerCase().replace(/^@+/, '').trim() || 'morador';
   let h = 2166136261;
@@ -65,7 +72,7 @@ export function hashArroba(arroba) {
   }
   const abs = Math.abs(h);
   const numero = (abs % 240000) + 1;
-  const bairro = Math.floor((numero - 1) / LOTES_POR_BAIRRO) + 1;
+  const bairro = (Math.floor((numero - 1) / LOTES_POR_BAIRRO) % MAX_BAIRROS) + 1;
   const loteLocal = (numero - 1) % LOTES_POR_BAIRRO; // 0..23 dentro do bairro do clã
   return {
     arroba: '@' + s,
@@ -125,7 +132,11 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
       const salvo = localStorage.getItem(`reinos_v2_${info.arroba}`);
       if (salvo) {
         const d = JSON.parse(salvo);
-        Object.assign(estado, d, { arroba: info.arroba, numero: info.numero });
+        Object.assign(estado, d, {
+          arroba: info.arroba,
+          numero: info.numero,
+          bairro: info.bairro,
+        });
         estado.loteLocal = normalizarLoteLocal(estado.loteLocal);
         estado.energiaMax = energiaMaxPorNivel(estado.nivel);
         const en = Number(d.energia);
@@ -477,8 +488,10 @@ export function desenharCarteiraCanvas(canvasDestino, estado, fotoDataUrl) {
     const trab = TRABALHOS.find((t) => t.id === estado.trabalho)?.nome || 'Fazendeiro';
     const classeTxt = estado.classe === 'guerreiro' ? 'GUERREIRO' : 'MAGO';
     const casaTxt = NOMES_CASAS[Math.min(2, (estado.nivelCasa || 1) - 1)];
+    const bairroNum = normalizarBairro(estado.bairro);
+    const loteGlobal = (bairroNum - 1) * LOTES_POR_BAIRRO + normalizarLoteLocal(estado.loteLocal) + 1;
     const linhas = [
-      ['ENDEREÇO', `BAIRRO #${estado.bairro} · LOTE #${estado.loteLocal + 1}`],
+      ['ENDEREÇO', `BAIRRO #${bairroNum} · LOTE #${loteGlobal}`],
       ['CLASSE', `${classeTxt} · NV. ${estado.nivel}`],
       ['CASA', casaTxt.toUpperCase()],
       ['TRABALHO', trab.toUpperCase()],
@@ -533,4 +546,284 @@ export function desenharCarteiraCanvas(canvasDestino, estado, fotoDataUrl) {
   } else {
     terminarTexto();
   }
+}
+
+function quebrarLinhasCanvas(ctx, texto, maxLargura) {
+  const palavras = String(texto || '').trim().split(/\s+/).filter(Boolean);
+  if (palavras.length === 0) return ['MORADOR DA MURALHA'];
+  const linhas = [];
+  let atual = palavras[0];
+  for (let i = 1; i < palavras.length; i++) {
+    const teste = `${atual} ${palavras[i]}`;
+    if (ctx.measureText(teste).width <= maxLargura) {
+      atual = teste;
+    } else {
+      linhas.push(atual);
+      atual = palavras[i];
+    }
+  }
+  linhas.push(atual);
+  return linhas.slice(0, 3);
+}
+
+/**
+ * Gera card vertical 720x1280 (9:16 Stories) em estilo Dark Fantasy PS1 / Grimorio
+ * e retorna o dataURL PNG. Dispara evento 'reinos:card'.
+ */
+export function gerarCardStories(estado, opts = {}) {
+  const W = 720;
+  const H = 1280;
+  const canvas = opts.canvas || document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const st = estado || {};
+  const isSol = st.faccao !== 'umbra';
+  const arroba = String(st.arroba || '@morador').startsWith('@') ? String(st.arroba || '@morador') : `@${st.arroba}`;
+  const nivel = Math.max(1, Math.trunc(Number(st.nivel) || 1));
+  const classeNome = st.classe === 'guerreiro' ? 'Guerreiro' : 'Mago';
+  const bairro = normalizarBairro(st.bairro);
+  const loteLocal = normalizarLoteLocal(st.loteLocal);
+  const loteGlobal = (bairro - 1) * LOTES_POR_BAIRRO + loteLocal + 1;
+  const ouro = Math.max(0, Math.round(Number(st.ouro) || 0));
+  const pontosCla = Math.max(0, Math.round(Number(st.pontosCla) || 0));
+  const casaNome = NOMES_CASAS[Math.min(2, Math.max(0, (Number(st.nivelCasa) || 1) - 1))];
+  const titulo = String(opts.titulo || 'MORADOR DA MURALHA').toUpperCase();
+  const subtitulo = opts.subtitulo ? String(opts.subtitulo) : '';
+
+  const corOuro = '#e8c97e';
+  const corCiano = '#66ffe0';
+  const corAcento = isSol ? '#ff9d66' : corCiano;
+
+  // 1. Gradiente noturno
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#070511');
+  grad.addColorStop(0.45, isSol ? '#1b0d1b' : '#0f1028');
+  grad.addColorStop(1, '#090714');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Halo mistico central
+  const halo = ctx.createRadialGradient(W / 2, 520, 20, W / 2, 520, 390);
+  halo.addColorStop(0, isSol ? 'rgba(255, 160, 72, 0.22)' : 'rgba(102, 255, 224, 0.20)');
+  halo.addColorStop(0.6, 'rgba(92, 60, 170, 0.10)');
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Estrelas pixeladas deterministicas
+  let semente = (Number(st.numero) || 1337) >>> 0;
+  const proxRnd = () => {
+    semente = (Math.imul(semente, 1664525) + 1013904223) >>> 0;
+    return semente / 4294967296;
+  };
+  for (let i = 0; i < 95; i++) {
+    const sx = Math.floor(32 + proxRnd() * (W - 64));
+    const sy = Math.floor(36 + proxRnd() * (H - 240));
+    const tam = i % 9 === 0 ? 4 : (i % 3 === 0 ? 3 : 2);
+    ctx.fillStyle = i % 7 === 0 ? corCiano : (i % 5 === 0 ? '#ffe9a8' : '#d8d4f0');
+    ctx.globalAlpha = 0.28 + proxRnd() * 0.65;
+    ctx.fillRect(sx, sy, tam, tam);
+    if (i % 13 === 0) {
+      ctx.fillRect(sx - 3, sy + 1, tam + 6, 2);
+      ctx.fillRect(sx + 1, sy - 3, 2, tam + 6);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Silhueta da Muralha / Torres ao fundo inferior
+  ctx.fillStyle = '#0d0919';
+  ctx.fillRect(36, H - 230, W - 72, 130);
+  for (let bx = 46; bx < W - 64; bx += 42) {
+    ctx.fillRect(bx, H - 252, 24, 22);
+  }
+  ctx.fillRect(64, H - 308, 66, 80);
+  ctx.fillRect(W - 130, H - 308, 66, 80);
+
+  // 3. Moldura Grimorio Dourada + Ciano
+  ctx.strokeStyle = corOuro;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(22, 22, W - 44, H - 44);
+  ctx.strokeStyle = corCiano;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(36, 36, W - 72, H - 72);
+  ctx.strokeStyle = 'rgba(232, 201, 126, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(46, 46, W - 92, H - 92);
+
+  // Cantoneiras ornamentais PS1
+  const cantos = [
+    [22, 22], [W - 46, 22], [22, H - 46], [W - 46, H - 46],
+  ];
+  for (const [cx, cy] of cantos) {
+    ctx.fillStyle = corOuro;
+    ctx.fillRect(cx, cy, 24, 24);
+    ctx.fillStyle = '#120d22';
+    ctx.fillRect(cx + 5, cy + 5, 14, 14);
+    ctx.fillStyle = corCiano;
+    ctx.fillRect(cx + 9, cy + 9, 6, 6);
+  }
+
+  // 4. Cabecalho do Grimorio + Cla
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a89ec8';
+  ctx.font = 'bold 18px "Courier New", monospace';
+  ctx.fillText('GRIMORIO OFICIAL · CRONICA DE GUERRA', W / 2, 92);
+
+  ctx.fillStyle = isSol ? 'rgba(138, 32, 40, 0.88)' : 'rgba(34, 28, 92, 0.88)';
+  ctx.fillRect(150, 114, W - 300, 42);
+  ctx.strokeStyle = corAcento;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(150, 114, W - 300, 42);
+  ctx.fillStyle = '#fff5d8';
+  ctx.font = 'bold 20px "Courier New", monospace';
+  ctx.fillText(isSol ? 'CLA CIDADE SOLARIS' : 'CLA CIDADE UMBRA', W / 2, 142);
+
+  // 5. Faixa do Titulo da Conquista
+  ctx.fillStyle = 'rgba(18, 12, 34, 0.92)';
+  ctx.fillRect(62, 188, W - 124, 148);
+  ctx.strokeStyle = corOuro;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(62, 188, W - 124, 148);
+
+  ctx.font = 'bold 34px "Courier New", monospace';
+  const linhasTit = quebrarLinhasCanvas(ctx, titulo, W - 170);
+  ctx.fillStyle = '#ffe9a8';
+  const baseTitY = linhasTit.length === 1 ? 268 : (linhasTit.length === 2 ? 246 : 230);
+  linhasTit.forEach((ln, idx) => {
+    ctx.fillText(ln, W / 2, baseTitY + idx * 42);
+  });
+  if (subtitulo) {
+    ctx.fillStyle = corCiano;
+    ctx.font = 'bold 17px "Courier New", monospace';
+    ctx.fillText(subtitulo.slice(0, 44), W / 2, 318);
+  }
+
+  // 6. Brasao central estilizado (Escudo + Runas)
+  const bx = W / 2;
+  const by = 486;
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.strokeStyle = corOuro;
+  ctx.lineWidth = 4;
+  ctx.fillStyle = isSol ? '#2b121c' : '#141332';
+  ctx.beginPath();
+  ctx.moveTo(0, -104);
+  ctx.lineTo(92, -68);
+  ctx.lineTo(78, 42);
+  ctx.lineTo(0, 108);
+  ctx.lineTo(-78, 42);
+  ctx.lineTo(-92, -68);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = corCiano;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -86);
+  ctx.lineTo(74, -56);
+  ctx.lineTo(62, 34);
+  ctx.lineTo(0, 88);
+  ctx.lineTo(-62, 34);
+  ctx.lineTo(-74, -56);
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.fillStyle = corAcento;
+  ctx.font = 'bold 58px "Courier New", monospace';
+  ctx.fillText(isSol ? '☀' : '🌙', 0, 10);
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = 'bold 20px "Courier New", monospace';
+  ctx.fillText(`NV.${nivel}`, 0, 56);
+  ctx.restore();
+
+  // 7. @arroba em destaque + Classe
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 48px "Courier New", monospace';
+  ctx.fillText(arroba.slice(0, 22), W / 2, 668);
+
+  ctx.fillStyle = corAcento;
+  ctx.font = 'bold 25px "Courier New", monospace';
+  ctx.fillText(`Nv.${nivel} · ${classeNome} · ${casaNome}`, W / 2, 712);
+
+  // Linha divisoria runica
+  ctx.strokeStyle = '#564a70';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(86, 748);
+  ctx.lineTo(W - 86, 748);
+  ctx.stroke();
+
+  // 8. Cartoes de Dados do Grimorio
+  const cards = [
+    { rotulo: 'ENDERECO NA MURALHA', valor: `Bairro #${bairro} · Lote #${loteGlobal}`, cor: '#ffe9a8' },
+    { rotulo: 'OURO NO COFRE', valor: `${ouro.toLocaleString('pt-BR')} MOEDAS`, cor: '#ffd24d' },
+    { rotulo: 'PONTOS DE CLA', valor: `${pontosCla.toLocaleString('pt-BR')} PTS`, cor: corCiano },
+  ];
+
+  let cy = 782;
+  for (const card of cards) {
+    ctx.fillStyle = 'rgba(18, 14, 34, 0.90)';
+    ctx.fillRect(72, cy, W - 144, 92);
+    ctx.strokeStyle = '#564a70';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(72, cy, W - 144, 92);
+    ctx.fillStyle = corOuro;
+    ctx.fillRect(72, cy, 8, 92);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#b4aacd';
+    ctx.font = 'bold 17px "Courier New", monospace';
+    ctx.fillText(card.rotulo, 102, cy + 32);
+
+    ctx.fillStyle = card.cor;
+    ctx.font = 'bold 29px "Courier New", monospace';
+    ctx.fillText(card.valor, 102, cy + 72);
+    cy += 110;
+  }
+
+  // Carimbo oficial
+  ctx.save();
+  ctx.translate(W - 168, H - 156);
+  ctx.rotate(-0.12);
+  ctx.strokeStyle = isSol ? '#d45848' : '#7b68ee';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(-98, -26, 196, 52);
+  ctx.fillStyle = isSol ? '#ff9888' : '#b8adff';
+  ctx.font = 'bold 14px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('PREFEITURA OFICIAL', 0, -4);
+  ctx.fillText('REINOS DA MURALHA', 0, 16);
+  ctx.restore();
+
+  // 9. Rodape obrigatorio
+  ctx.fillStyle = 'rgba(12, 9, 24, 0.95)';
+  ctx.fillRect(48, H - 108, W - 96, 52);
+  ctx.strokeStyle = corOuro;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(48, H - 108, W - 96, 52);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffe9a8';
+  ctx.font = 'bold 22px "Courier New", monospace';
+  ctx.fillText('REINOS DA MURALHA · JOGUE AGORA', W / 2, H - 74);
+
+  if (!opts.silencioso && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('reinos:card', { detail: { tipo: 'stories' } }));
+  }
+
+  return canvas.toDataURL('image/png');
+}
+
+export function baixarCardStories(estado, opts = {}) {
+  const dataUrl = gerarCardStories(estado, opts);
+  const raw = String(estado?.arroba || '@morador').trim().replace(/[^a-zA-Z0-9._@-]/g, '') || '@morador';
+  const arrobaArquivo = raw.startsWith('@') ? raw : `@${raw}`;
+  const link = document.createElement('a');
+  link.download = `reinos-stories-${arrobaArquivo}.png`;
+  link.href = dataUrl;
+  link.click();
+  return dataUrl;
 }
