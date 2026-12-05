@@ -597,7 +597,22 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     depthWrite: false,
   });
 
+  // 4) Cópia final: a composição pesada roda na resolução PS1 (540p) e só é ampliada pra tela,
+  // em vez de rodar o shader inteiro (blur, god rays, chroma...) pra cada pixel da tela.
+  const matCopia = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: VERT_QUAD,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      varying vec2 vUv;
+      void main() { gl_FragColor = texture2D(tDiffuse, vUv); }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+
   const U = posMat.uniforms;
+  let rtFinal = null;
   let rt = null;
   let rtA = null;
   let rtB = null;
@@ -631,6 +646,7 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     if (rtA) rtA.dispose();
     if (rtB) rtB.dispose();
     if (rtC) rtC.dispose();
+    if (rtFinal) rtFinal.dispose();
     if (rtD) rtD.dispose();
     if (rt && rt.depthTexture) rt.depthTexture.dispose();
     rt = criarRT(baixaW, baixaH, false);
@@ -641,6 +657,10 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     rtA = criarRT(bw, bh, true);
     rtB = criarRT(bw, bh, true);
     rtC = criarRT(bw, bh, true);
+    rtFinal = new THREE.WebGLRenderTarget(baixaW, baixaH, {
+      magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false,
+    });
+    matCopia.uniforms.tDiffuse.value = rtFinal.texture;
     rtD = criarRT(bw, bh, true);
     posMat.uniforms.tDepth.value = rt.depthTexture;
     posMat.uniforms.tCena.value = rtC.texture;
@@ -713,7 +733,8 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
       }
     }
 
-    passe(posMat, null);
+    passe(posMat, rtFinal);
+    passe(matCopia, null);
     if (camera.isPerspectiveCamera) U.uPrevVP.value.copy(_vp);
   }
 
