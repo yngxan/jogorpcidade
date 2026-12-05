@@ -149,7 +149,7 @@ const morador = criarMoradorEstado('@yngxan');
 
 // Estado de navegação e câmera
 let tela = 'mapa'; // ABRE NO MAPA DE DIA!
-let painelAberto = true;
+let painelAberto = window.innerWidth > 720;
 let nivelPreview = null; // null = usa nível real do morador
 let skinPreviewTemp = null; // preview temporário (ex: 'prefeito') sem salvar no localStorage
 let camYaw = 0.0;
@@ -278,6 +278,14 @@ function renderizarChat() {
 
 function setChatAberto(aberto) {
   chatAberto = !!aberto;
+  if (chatAberto && window.innerWidth <= 720) {
+    abrirOverlayMapa(null);
+    if (tela === 'quarto' && painelAberto) {
+      painelAberto = false;
+      painelLateral?.classList.remove('aberto');
+      document.getElementById('btn-toggle-painel')?.classList.remove('ativo');
+    }
+  }
   boxChat?.classList.toggle('aberto', chatAberto);
   btnToggleChat?.classList.toggle('ativo', chatAberto);
   if (chatAberto) renderizarChat();
@@ -334,7 +342,8 @@ function atualizarRotulosHTML() {
       rotulos3dEl.appendChild(el);
       domRotulos.set(m.id, el);
     }
-    if (!m.ativo || (m.estilo === 'vaga' && camDist > 26)) {
+    const limiteVagaDist = w <= 720 ? 18 : 26;
+    if (!m.ativo || (m.estilo === 'vaga' && camDist > limiteVagaDist)) {
       el.style.display = 'none';
       continue;
     }
@@ -383,6 +392,9 @@ function falarTextoPrefeito(texto) {
 }
 
 function abrirOverlayMapa(qual) {
+  if (qual && window.innerWidth <= 720 && chatAberto) {
+    setChatAberto(false);
+  }
   if (qual !== 'lote') cardLote?.classList.remove('aberto');
   if (qual !== 'prefeito') fecharDialogoPrefeito();
   if (qual !== 'demo') gavetaDemo?.classList.remove('aberto');
@@ -504,6 +516,7 @@ function focarObjetivoTutorial(autoAbrir = true) {
   } else if (tutorialPasso === 3) {
     if (tela !== 'quarto') abrirTela('quarto');
     painelAberto = true;
+    if (window.innerWidth <= 720 && chatAberto) setChatAberto(false);
     painelLateral?.classList.add('aberto');
     document.getElementById('btn-toggle-painel')?.classList.add('ativo');
     abrirAbaPainel('rotina');
@@ -997,10 +1010,11 @@ function abrirTela(novaTela) {
     setSeguirBoneco(false);
     if (tutorialPasso === 2 || tutorialPasso === 3) {
       painelAberto = true;
-      document.getElementById('btn-toggle-painel')?.classList.add('ativo');
+      if (window.innerWidth <= 720 && chatAberto) setChatAberto(false);
       abrirAbaPainel('rotina');
     }
     if (painelLateral) painelLateral.classList.toggle('aberto', painelAberto);
+    document.getElementById('btn-toggle-painel')?.classList.toggle('ativo', painelAberto);
     cena.background.setHex(0x0c0a16);
     cena.fog.color.setHex(0x100c1e);
     cena.fog.near = 6.5;
@@ -1112,6 +1126,9 @@ document.getElementById('btn-voltar-mapa')?.addEventListener('click', () => abri
 
 document.getElementById('btn-toggle-painel')?.addEventListener('click', (e) => {
   painelAberto = !painelAberto;
+  if (painelAberto && window.innerWidth <= 720 && chatAberto) {
+    setChatAberto(false);
+  }
   painelLateral?.classList.toggle('aberto', tela === 'quarto' && painelAberto);
   e.currentTarget.classList.toggle('ativo', painelAberto);
 });
@@ -1839,7 +1856,7 @@ function loop(agora) {
       camPitch = THREE.MathUtils.lerp(camPitch, vooAlvo.pitch, Math.min(1, dt * 4.0));
     }
   } else {
-    const offsetX = (painelAberto && window.innerWidth > 700) ? 0.34 : 0;
+    const offsetX = (painelAberto && window.innerWidth > 720) ? 0.34 : 0;
     const ativoObj = skinEspecialObj || (morador.estado.classe === 'guerreiro' ? guerreiro : mago);
     let andando = false;
     let mx = 0, mz = 0;
