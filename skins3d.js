@@ -2997,6 +2997,7 @@ export function criarBossLich(opts = {}) {
     orbe.scale.setScalar(1 + carga * 0.9 + Math.sin(t * 6) * 0.06);
     matMagia.emissiveIntensity = 2.6 + carga * 3.5 + Math.sin(t * 5) * 0.3;
     luzOrbe.intensity = 1.5 + carga * 4;
+    anim.carga = carga;
     if (cranio.matOlho) cranio.matOlho.emissiveIntensity = 2.2 + carga * 3;
 
     for (const r of runas) {
@@ -3048,6 +3049,9 @@ export function criarBossLich(opts = {}) {
     dispararAtaque,
     dispararAcao: () => dispararAtaque(),
     getPontoOrbe,
+    // Âncoras pros efeitos do catálogo/jogo (rastro do cajado, aura, carga de magia)
+    pontosFX: { ponta: orbe, base: pontaInf, mao: esfera, chao: raiz },
+    getEstadoFX: () => ({ atacando: anim.ataqueT > 0, tipo: anim.tipo, carga: anim.carga || 0, dur: anim.dur / anim.vel }),
     setAoAtaque: (fn) => { opts.aoAtaque = fn; },
     setFaccao,
     setCorOlhos,
@@ -3219,11 +3223,17 @@ export function criarBossAranha(opts = {}) {
   }
 
   // Quelíceras/presas na frente do cefalotórax
+  const presas = [];
   for (const lx of [-0.07, 0.07]) {
     const presa = meshPS1(new THREE.ConeGeometry(0.03, 0.16, 4), matOuro, 0.06);
     presa.position.set(lx, 0.44, 0.58);
     presa.rotation.x = Math.PI + 0.5;
     raiz.add(presa);
+    // ponta da presa (de onde pinga o veneno)
+    const ponta = new THREE.Object3D();
+    ponta.position.y = -0.08;
+    presa.add(ponta);
+    presas.push(ponta);
   }
 
   // ---------- Tronco feminino ----------
@@ -3712,6 +3722,7 @@ export function criarBossAranha(opts = {}) {
     matVeia.emissiveIntensity += carga * 2.0;
     matOlho.emissiveIntensity += carga * 2.5;
     luzOlhos.intensity = 0.6 + carga * 1.6;
+    anim.carga = carga;
 
     for (const p of patas) {
       p.elev.rotation.z = p.estado.elev;
@@ -3740,6 +3751,14 @@ export function criarBossAranha(opts = {}) {
     dispararAtaque,
     dispararAcao: () => dispararAtaque(),
     getPontoMaos,
+    // Âncoras pros efeitos do catálogo/jogo (rastro das patas, veneno pingando, carga)
+    pontosFX: {
+      presas,
+      patasFrente: patas.filter((p) => p.i === 0).map((p) => ({ pe: p.pe, joelho: p.joelho })),
+      fiandeira: (() => { const o = new THREE.Object3D(); o.position.set(0, 0.15, -0.55); abdomen.add(o); return o; })(),
+      peito,
+    },
+    getEstadoFX: () => ({ atacando: anim.ataqueT > 0, tipo: anim.tipo, carga: anim.carga || 0, dur: anim.dur / anim.vel }),
     setAoAtaque: (fn) => { opts.aoAtaque = fn; },
     setFaccao,
     setCorOlhos,

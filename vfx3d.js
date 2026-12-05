@@ -5,6 +5,8 @@
 //  - explosaoMagica(), raioArcano(), ondaArea(): magias e golpes de área (Boss)
 //  - pedrasVoando(): pedras com física + poeira (construção de casa, Muralha desabando)
 //  - ambiente(): folhas caindo de dia / vagalumes à noite / brasas e chamas de braseiros
+//  - estrelaImpacto(), rachaduras(), rastro(): "bang" de impacto, chão rachando em brasa, rastro de arma
+//  - auraAlmas(), gotejar(), sugarEnergia(): auras de Boss (almas subindo, veneno pingando, carga de magia)
 //
 // Uso:
 //   import { criarVFX3D } from './vfx3d.js';
@@ -454,7 +456,261 @@ export function criarVFX3D(opcoes = {}) {
         });
         return t < dur;
       },
+      descartar() {},
     });
+  }
+
+  // ===================================================================
+  // 2b) IMPACTO PESADO: estrela "bang", rachaduras em brasa, rastro de arma
+  // ===================================================================
+  let texEstrela = null;
+  function texturaEstrela() {
+    if (texEstrela) return texEstrela;
+    const N = 64;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = N;
+    const g = cv.getContext('2d');
+    const rad = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+    rad.addColorStop(0, 'rgba(255,255,255,1)');
+    rad.addColorStop(0.15, 'rgba(255,255,255,0.85)');
+    rad.addColorStop(0.4, 'rgba(255,255,255,0.18)');
+    rad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rad;
+    g.fillRect(0, 0, N, N);
+    // Espetos em cruz + diagonais menores (flare de 8 pontas)
+    g.globalCompositeOperation = 'lighter';
+    g.translate(N / 2, N / 2);
+    for (let i = 0; i < 4; i++) {
+      const longo = i % 2 === 0 ? N / 2 : N * 0.3;
+      const lg = g.createLinearGradient(-longo, 0, longo, 0);
+      lg.addColorStop(0, 'rgba(255,255,255,0)');
+      lg.addColorStop(0.5, 'rgba(255,255,255,1)');
+      lg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = lg;
+      g.fillRect(-longo, i % 2 === 0 ? -1.5 : -1, longo * 2, i % 2 === 0 ? 3 : 2);
+      g.rotate(Math.PI / 4);
+    }
+    texEstrela = new THREE.CanvasTexture(cv);
+    return texEstrela;
+  }
+
+  /** Estrela de impacto (bang): flare de 8 pontas que explode e some em ~0.25s, sempre virada pra câmera. */
+  function estrelaImpacto(pos, cor = 0xffffff, tam = 1.5) {
+    const mat = new THREE.SpriteMaterial({
+      map: texturaEstrela(), color: new THREE.Color(cor).multiplyScalar(2.4), blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, depthTest: false,
+    });
+    mat.rotation = Math.random() * Math.PI;
+    const sp = new THREE.Sprite(mat);
+    sp.position.copy(pos);
+    sp.renderOrder = 999;
+    grupo.add(sp);
+    // núcleo branco menor, girando ao contrário
+    const mat2 = mat.clone();
+    mat2.color.setRGB(2.6, 2.6, 2.6);
+    const sp2 = new THREE.Sprite(mat2);
+    sp2.position.copy(pos);
+    sp2.renderOrder = 1000;
+    grupo.add(sp2);
+    let t = 0;
+    const DUR = 0.26;
+    adicionar({
+      atualizar(dt) {
+        t += dt;
+        const k = Math.min(1, t / DUR);
+        const ease = 1 - Math.pow(1 - k, 3);
+        sp.scale.setScalar(tam * (0.35 + ease * 1.25));
+        sp2.scale.setScalar(tam * (0.2 + ease * 0.5) * (1 - k * 0.6));
+        mat.rotation += dt * 2.5;
+        mat2.rotation -= dt * 4;
+        mat.opacity = 1 - k * k;
+        mat2.opacity = 1 - k;
+        return t < DUR;
+      },
+      descartar() {
+        grupo.remove(sp, sp2);
+        mat.dispose();
+        mat2.dispose();
+      },
+    });
+  }
+
+  /**
+   * Rachaduras no chão em brasa: galhos que crescem do centro, brilham branco→cor→escuro e esfriam.
+   * Solta faíscas no impacto e brasas subindo enquanto esfriam.
+   */
+  function rachaduras(pos, raio = 2.5, faccao = 'umbra', dur = 2.6) {
+    const c = corDe(faccao);
+    const segs = []; // [ax, az, bx, bz, largura, distInicio]
+    const nRamos = 6 + Math.floor(Math.random() * 3);
+    function ramo(x, z, ang, comp, larg, prof) {
+      const passo = raio / 6;
+      let d = Math.hypot(x, z);
+      for (let s = 0; s < comp; s++) {
+        ang += (Math.random() - 0.5) * 0.7;
+        const nx = x + Math.cos(ang) * passo;
+        const nz = z + Math.sin(ang) * passo;
+        const w = larg * (1 - s / (comp + 1));
+        segs.push([x, z, nx, nz, w, d]);
+        x = nx; z = nz; d = Math.hypot(x, z);
+        if (prof < 2 && Math.random() < 0.28) ramo(x, z, ang + (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.5), Math.max(2, comp - s - 2), w * 0.7, prof + 1);
+      }
+    }
+    for (let i = 0; i < nRamos; i++) {
+      const a = (i / nRamos) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      ramo(Math.cos(a) * 0.15, Math.sin(a) * 0.15, a, 4 + Math.floor(Math.random() * 3), 0.07 + raio * 0.02, 0);
+    }
+    segs.sort((a, b) => a[5] - b[5]); // ordem de crescimento: do centro pra fora
+    const pts = new Float32Array(segs.length * 18);
+    let o = 0;
+    for (const [ax, az, bx, bz, w] of segs) {
+      const dx = bx - ax, dz = bz - az;
+      const l = Math.hypot(dx, dz) || 1;
+      const px = (-dz / l) * w, pz = (dx / l) * w;
+      const q = [ax + px, az + pz, ax - px, az - pz, bx + px * 0.6, bz + pz * 0.6, bx - px * 0.6, bz - pz * 0.6];
+      for (const [i0, i1] of [[0, 1], [2, 3], [4, 5], [2, 3], [6, 7], [4, 5]]) {
+        pts[o++] = q[i0]; pts[o++] = 0; pts[o++] = q[i1];
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    const mat = matAditivo(c.nucleo);
+    const malha = new THREE.Mesh(geo, mat);
+    malha.position.set(pos.x, chaoY + 0.03, pos.z);
+    malha.rotation.y = Math.random() * Math.PI * 2;
+    malha.frustumCulled = false;
+    grupo.add(malha);
+    // Faíscas saindo das fendas
+    base.emitir(30, {
+      x: pos.x, y: chaoY + 0.1, z: pos.z, raio: raio * 0.6, vel: [0, [2.5, 5.5], 0], espalha: 2.5,
+      vida: [0.4, 0.9], tam: [0.05, 0.09], tamFim: 0, cor: c.nucleo, corFim: c.cor, intensidade: 3.2, gravidade: 9, chao: true,
+    });
+    const total = segs.length * 6;
+    const _c = new THREE.Color();
+    const cN = new THREE.Color(c.nucleo), cC = new THREE.Color(c.cor), cF = new THREE.Color(c.fim);
+    const chave = 'rach' + Math.random();
+    let t = 0;
+    adicionar({
+      atualizar(dt) {
+        t += dt;
+        const cresce = Math.min(1, t / 0.16);
+        geo.setDrawRange(0, Math.ceil((total / 6) * cresce) * 6);
+        const k = Math.min(1, t / dur);
+        // Esfria: branco-quente → cor → fim → apaga
+        if (k < 0.2) _c.copy(cN).lerp(cC, k / 0.2);
+        else _c.copy(cC).lerp(cF, (k - 0.2) / 0.8);
+        const pulso = 1 + Math.sin(t * 18) * 0.08 * (1 - k);
+        mat.color.copy(_c).multiplyScalar(2.6 * (1 - k * 0.6) * pulso);
+        mat.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+        const n = base.taxa(chave, 20 * (1 - k), dt);
+        if (n) base.emitir(n, {
+          x: pos.x, y: chaoY + 0.05, z: pos.z, raio: raio * 0.85, vel: [0, [0.4, 1.2], 0], espalha: 0.3,
+          vida: [0.6, 1.2], tam: [0.03, 0.06], tamFim: 0, cor: c.cor, corFim: c.fim, intensidade: 2, osc: [0.02, 0.06],
+        });
+        return t < dur;
+      },
+      descartar() {
+        grupo.remove(malha);
+        geo.dispose();
+        mat.dispose();
+      },
+    });
+  }
+
+  /**
+   * Rastro de arma (fita entre dois pontos que se movem: ex. ponta e base do cajado).
+   * getA/getB(v) escrevem a posição no mundo em v. Só aparece com movimento (parado = fita colapsa).
+   */
+  function rastro(getA, getB, cor = 0xffffff, dur = 0.6, segs = 16) {
+    const pos = new Float32Array(segs * 6);
+    const col = new Float32Array(segs * 6);
+    const idx = [];
+    for (let i = 0; i < segs - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    const atrPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
+    const atrCol = new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', atrPos);
+    geo.setAttribute('color', atrCol);
+    geo.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const malha = new THREE.Mesh(geo, mat);
+    malha.frustumCulled = false;
+    grupo.add(malha);
+    const va = new THREE.Vector3(), vb = new THREE.Vector3();
+    getA(va); getB(vb);
+    for (let i = 0; i < segs; i++) {
+      pos.set([va.x, va.y, va.z, vb.x, vb.y, vb.z], i * 6);
+    }
+    const cb = new THREE.Color(cor);
+    let t = 0;
+    const SOME = 0.25;
+    adicionar({
+      atualizar(dt) {
+        t += dt;
+        pos.copyWithin(6, 0, (segs - 1) * 6);
+        if (t < dur) { getA(va); getB(vb); pos.set([va.x, va.y, va.z, vb.x, vb.y, vb.z], 0); }
+        const fade = t < dur ? 1 : Math.max(0, 1 - (t - dur) / SOME);
+        for (let i = 0; i < segs; i++) {
+          const k = Math.pow(1 - i / (segs - 1), 2.2) * fade * 1.3;
+          col[i * 6] = cb.r * k; col[i * 6 + 1] = cb.g * k; col[i * 6 + 2] = cb.b * k;
+          col[i * 6 + 3] = cb.r * k * 0.08; col[i * 6 + 4] = cb.g * k * 0.08; col[i * 6 + 5] = cb.b * k * 0.08;
+        }
+        atrPos.needsUpdate = true;
+        atrCol.needsUpdate = true;
+        return t < dur + SOME;
+      },
+      descartar() {
+        grupo.remove(malha);
+        geo.dispose();
+        mat.dispose();
+      },
+    });
+  }
+
+  // ===================================================================
+  // 2c) AURAS DE BOSS (chamar todo frame)
+  // ===================================================================
+  /** Almas subindo em espiral em volta de um ponto do chão (Lich). */
+  function auraAlmas(pos, dt, faccao = 'umbra', forca = 1, raio = 0.9) {
+    const c = corDe(faccao);
+    const n = base.taxa('almas' + faccao, 14 * forca, dt);
+    if (n) base.emitir(n, {
+      x: pos.x, y: chaoY + 0.1, z: pos.z, raio, vel: [0, [0.5, 1.3], 0], espalha: 0.25,
+      vida: [1.2, 2.2], tam: [0.06, 0.13], tamFim: 0, cor: c.nucleo, corFim: c.fim, intensidade: 1.7, intensidadeFim: 0.4,
+      osc: [0.05, 0.12],
+    });
+  }
+
+  /** Gotas pingando de um ponto (veneno das presas, magma, sangue arcano...). */
+  function gotejar(pos, dt, cor = CORES.veneno.cor, porSeg = 2, chave = 'gota') {
+    const n = base.taxa(chave, porSeg, dt);
+    if (n) base.emitir(n, {
+      x: pos.x, y: pos.y, z: pos.z, vel: [0, [-0.3, 0], 0], espalha: 0.1,
+      vida: [0.8, 1.2], tam: [0.035, 0.055], tamFim: 0.03, cor, corFim: cor, intensidade: 2.2, gravidade: 7, chao: true,
+    });
+  }
+
+  /** Energia sendo sugada pra um ponto (carregando magia): faíscas vindo de uma casca até o centro. */
+  function sugarEnergia(pos, dt, faccao = 'umbra', forca = 1, raio = 0.8) {
+    const c = corDe(faccao);
+    const n = base.taxa('suga' + faccao, 45 * forca, dt);
+    for (let i = 0; i < n; i++) {
+      const u = Math.random() * 2 - 1;
+      const th = Math.random() * Math.PI * 2;
+      const rr = Math.sqrt(1 - u * u);
+      const dx = rr * Math.cos(th), dy = u, dz = rr * Math.sin(th);
+      const vida = 0.28;
+      base.emitir(1, {
+        x: pos.x + dx * raio, y: pos.y + dy * raio, z: pos.z + dz * raio,
+        vel: [(-dx * raio) / vida, (-dy * raio) / vida, (-dz * raio) / vida],
+        vida, tam: 0.03, tamFim: 0.08, cor: c.fim, corFim: c.nucleo, intensidade: 1.5, intensidadeFim: 3.2,
+      });
+    }
   }
 
   // ===================================================================
@@ -631,7 +887,7 @@ export function criarVFX3D(opcoes = {}) {
     for (let i = efeitos.length - 1; i >= 0; i--) {
       const ef = efeitos[i];
       if (!ef.atualizar(dt)) {
-        ef.descartar();
+        if (ef.descartar) ef.descartar(); // efeitos só de partículas não têm o que descartar
         efeitos.splice(i, 1);
       }
     }
@@ -651,6 +907,12 @@ export function criarVFX3D(opcoes = {}) {
     ondaArea,
     teiaChao,
     pocaVeneno,
+    estrelaImpacto,
+    rachaduras,
+    rastro,
+    auraAlmas,
+    gotejar,
+    sugarEnergia,
     pedrasVoando,
     ambiente,
     chamas,
