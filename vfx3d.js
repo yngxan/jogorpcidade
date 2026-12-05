@@ -431,6 +431,32 @@ export function criarVFX3D(opcoes = {}) {
     });
   }
 
+  /**
+   * Poça de veneno: bolhas verdes subindo e estourando por ~2.5s.
+   */
+  function pocaVeneno(pos, raio = 0.8, dur = 2.5) {
+    const c = CORES.veneno;
+    let t = 0;
+    const chave = 'poca' + Math.random();
+    base.emitir(14, {
+      x: pos.x, y: chaoY + 0.08, z: pos.z, anel: [1.2, 2.4], vel: [0, [0.3, 0.9], 0],
+      vida: [0.3, 0.6], tam: [0.08, 0.14], tamFim: 0, cor: c.nucleo, corFim: c.fim, intensidade: 2.2, arrasto: 3,
+    });
+    adicionar({
+      atualizar(dt) {
+        t += dt;
+        const fim = Math.max(0, 1 - t / dur);
+        const n = base.taxa(chave, 28 * fim, dt);
+        if (n) base.emitir(n, {
+          x: pos.x, y: chaoY + 0.04, z: pos.z, raio: raio,
+          vel: [0, [0.25, 0.8], 0], espalha: 0.15, vida: [0.4, 0.9], tam: [0.05, 0.12], tamFim: [0.12, 0.2],
+          cor: c.cor, corFim: c.fim, intensidade: 1.8, intensidadeFim: 0.3, osc: [0.02, 0.05],
+        });
+        return t < dur;
+      },
+    });
+  }
+
   // ===================================================================
   // 3) POEIRA & PEDRAS VOANDO (construção / Muralha desabando)
   // ===================================================================
@@ -624,6 +650,7 @@ export function criarVFX3D(opcoes = {}) {
     raioArcano,
     ondaArea,
     teiaChao,
+    pocaVeneno,
     pedrasVoando,
     ambiente,
     chamas,

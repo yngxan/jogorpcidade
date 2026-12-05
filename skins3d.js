@@ -2412,6 +2412,12 @@ const PALETA_BOSS = {
   neutro: { magia: 0xf0c456, magiaEm: 0xb88218, alma: 0xfff0b0, almaEm: 0xd8a020, trim: 0x5a4a30, trimEm: 0x3a2808, onda: 0xf0c456 },
 };
 
+// Sorteia um item da lista sem repetir o anterior (variação de ataques/gestos dos bosses)
+function sortearSemRepetir(lista, ultimo) {
+  const ops = lista.filter((x) => x !== ultimo);
+  return ops[Math.floor(Math.random() * ops.length)];
+}
+
 export function criarBossLich(opts = {}) {
   const ESCALA = opts.escala ?? 2.6;
   let pal = PALETA_BOSS[opts.faccao] || PALETA_BOSS.umbra;
@@ -2698,17 +2704,32 @@ export function criarBossLich(opts = {}) {
   }
 
   // ---------- Animação ----------
-  const DUR_ATAQUE = 1.9;
-  const anim = { t: Math.random() * 10, ataqueT: 0, tipo: 'area', proximo: 'area', impactou: false, ondaT: 0, raioT: 0 };
+  // 4 ataques sorteados sem repetir + velocidade/lado/intensidade variando a cada golpe
+  const ATAQUES_LICH = ['area', 'raio', 'chuva', 'leque'];
+  const DUR_LICH = { area: 1.9, raio: 1.9, chuva: 2.3, leque: 1.9 };
+  const GESTOS_LICH = ['olhar', 'risada', 'cajado'];
+  const anim = {
+    t: Math.random() * 10, ataqueT: 0, dur: 1.9, vel: 1, lado: 1, var: 0.5, tipo: 'area', ultimo: '',
+    impactou: false, ondaT: 0, raioT: 0, gesto: null, ultGesto: '', proxGesto: 3 + Math.random() * 3,
+  };
   const _v1 = new THREE.Vector3();
   const _v2 = new THREE.Vector3();
 
   function dispararAtaque(tipo) {
     if (anim.ataqueT > 0) return;
-    anim.tipo = tipo || anim.proximo;
-    anim.proximo = anim.tipo === 'area' ? 'raio' : 'area';
-    anim.ataqueT = DUR_ATAQUE;
+    anim.tipo = tipo || sortearSemRepetir(ATAQUES_LICH, anim.ultimo);
+    anim.ultimo = anim.tipo;
+    anim.vel = 0.85 + Math.random() * 0.35;
+    anim.lado = Math.random() < 0.5 ? -1 : 1;
+    anim.var = Math.random();
+    anim.dur = DUR_LICH[anim.tipo] || 1.9;
+    anim.ataqueT = anim.dur;
     anim.impactou = false;
+    anim.gesto = null;
+  }
+
+  function avisar(ev) {
+    if (opts.aoAtaque) opts.aoAtaque({ faccao: opts.faccao || 'umbra', var: anim.var, ...ev });
   }
 
   function getPontoOrbe(alvo = new THREE.Vector3()) {
@@ -2718,16 +2739,39 @@ export function criarBossLich(opts = {}) {
   function impacto() {
     root.updateMatrixWorld(true);
     const origem = getPontoOrbe(_v1).clone();
+    const E = ESCALA * 0.62;
     if (anim.tipo === 'area') {
       anim.ondaT = 0.9;
       onda.visible = true;
       const alvo = root.localToWorld(_v2.set(0, 0.05, 0.9 * ESCALA * 0.4)).clone();
-      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'area', origem, alvo, raio: 2.6 * ESCALA * 0.62, faccao: opts.faccao || 'umbra' });
-    } else {
+      avisar({ tipo: 'area', origem, alvo, raio: 2.6 * E });
+    } else if (anim.tipo === 'raio') {
       anim.raioT = 0.55;
       raio.visible = true;
-      const alvo = root.localToWorld(_v2.set(0, 0.05, 3.2 * ESCALA * 0.62)).clone();
-      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'raio', origem, alvo, raio: 0.6 * ESCALA, faccao: opts.faccao || 'umbra' });
+      const alvo = root.localToWorld(_v2.set(0, 0.05, 3.2 * E)).clone();
+      avisar({ tipo: 'raio', origem, alvo, raio: 0.6 * ESCALA });
+    } else if (anim.tipo === 'chuva') {
+      // Chuva de meteoros arcanos em volta de um ponto à frente (sorteado de um lado)
+      const cx = anim.lado * (0.3 + anim.var * 0.8) * E;
+      const cz = (2.0 + anim.var * 0.8) * E;
+      const alvos = [];
+      const n = 5 + Math.round(anim.var * 3);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * 1.5 * E;
+        alvos.push(root.localToWorld(new THREE.Vector3(cx + Math.cos(a) * r, 0.05, cz + Math.sin(a) * r)));
+      }
+      avisar({ tipo: 'chuva', origem, alvo: alvos[0].clone(), alvos, raio: 1.5 * E });
+    } else {
+      // Leque: rajada de orbes varrendo de um lado ao outro
+      const alvos = [];
+      const n = 4 + Math.round(anim.var * 2);
+      for (let i = 0; i < n; i++) {
+        const a = anim.lado * (-0.65 + (i / (n - 1)) * 1.3);
+        const d = (3.0 + Math.random() * 0.6) * E;
+        alvos.push(root.localToWorld(new THREE.Vector3(Math.sin(a) * d, 0.05, Math.cos(a) * d)));
+      }
+      avisar({ tipo: 'leque', origem, alvo: alvos[0].clone(), alvos, raio: 0.5 * ESCALA });
     }
   }
 
@@ -2746,6 +2790,7 @@ export function criarBossLich(opts = {}) {
     peito.scale.set(1 + resp * 0.05, 1 + resp * 0.03, 1 + resp * 0.06);
     for (const o of ombreiras) o.position.y = 0.5 + resp * 0.012;
     tronco.rotation.x = (andando ? 0.16 : 0.04) + resp * 0.015;
+    tronco.rotation.y = 0;
     cabeca.rotation.y = Math.sin(t * 0.45) * 0.28;
     cabeca.rotation.x = -0.06 + Math.sin(t * 0.9) * 0.04;
     cranio.mandibula.rotation.x = 0.05 + Math.max(0, Math.sin(t * 0.7)) * 0.08;
@@ -2781,10 +2826,77 @@ export function criarBossLich(opts = {}) {
 
     // ---------- Ataque ----------
     if (anim.ataqueT > 0) {
-      anim.ataqueT = Math.max(0, anim.ataqueT - dt);
-      const p = 1 - anim.ataqueT / DUR_ATAQUE;
+      anim.ataqueT = Math.max(0, anim.ataqueT - dt * anim.vel);
+      const p = 1 - anim.ataqueT / anim.dur;
       const ease = (x) => x * x * (3 - 2 * x);
-      if (anim.tipo === 'area') {
+      if (anim.tipo === 'chuva') {
+        // Ergue os dois braços pro céu, flutua mais alto e invoca os meteoros
+        if (p < 0.4) {
+          const k = ease(p / 0.4);
+          carga = k;
+          bracoD.ombro.rotation.x = -0.35 - k * 2.5;
+          bracoE.ombro.rotation.x = -0.55 - k * 2.4;
+          bracoE.ombro.rotation.z = -0.32 - k * 0.35;
+          bracoD.ombro.rotation.z = 0.18 + k * 0.2;
+          tronco.rotation.x = -k * 0.22;
+          cabeca.rotation.x = -0.06 - k * 0.4;
+          cabeca.rotation.y *= 1 - k;
+          raiz.position.y += k * 0.3;
+        } else if (p < 0.72) {
+          carga = 1;
+          const tr = Math.sin(t * 38) * 0.03;
+          bracoD.ombro.rotation.x = -2.85 + tr;
+          bracoE.ombro.rotation.x = -2.95 - tr;
+          bracoE.ombro.rotation.z = -0.67;
+          bracoD.ombro.rotation.z = 0.38;
+          tronco.rotation.x = -0.22;
+          cabeca.rotation.x = -0.46;
+          cabeca.rotation.y = 0;
+          raiz.position.y += 0.3 + Math.sin(t * 9) * 0.02;
+          if (p >= 0.44 && !anim.impactou) { anim.impactou = true; impacto(); }
+        } else {
+          const k = ease((p - 0.72) / 0.28);
+          carga = 1 - k;
+          bracoD.ombro.rotation.x = -2.85 + k * 2.5;
+          bracoE.ombro.rotation.x = -2.95 + k * 2.4;
+          tronco.rotation.x = -0.22 * (1 - k) + 0.04 * k;
+          cabeca.rotation.x = -0.46 * (1 - k) - 0.06 * k;
+          raiz.position.y += 0.3 * (1 - k);
+        }
+      } else if (anim.tipo === 'leque') {
+        // Gira o tronco pra um lado, carrega e varre o cajado soltando a rajada
+        const L = anim.lado;
+        if (p < 0.38) {
+          const k = ease(p / 0.38);
+          carga = k;
+          tronco.rotation.y = L * k * 0.7;
+          bracoD.ombro.rotation.x = -0.35 - k * 1.35;
+          bracoD.ombro.rotation.z = 0.18 + k * 0.4;
+          bracoD.cotovelo.rotation.x = -0.75 + k * 0.6;
+          bracoE.ombro.rotation.x = -0.55 - k * 0.5;
+          cabeca.rotation.y = L * k * 0.4;
+        } else if (p < 0.64) {
+          const s = ease((p - 0.38) / 0.26);
+          carga = 1;
+          tronco.rotation.y = L * (0.7 - s * 1.4);
+          bracoD.ombro.rotation.x = -1.7;
+          bracoD.ombro.rotation.z = 0.58 - s * 0.5;
+          bracoD.cotovelo.rotation.x = -0.15;
+          bracoE.ombro.rotation.x = -1.05;
+          cajado.rotation.x = 1.4;
+          cabeca.rotation.y = L * (0.4 - s * 0.8);
+          if (s >= 0.08 && !anim.impactou) { anim.impactou = true; impacto(); }
+        } else {
+          const k = ease((p - 0.64) / 0.36);
+          carga = 1 - k;
+          tronco.rotation.y = -L * 0.7 * (1 - k);
+          bracoD.ombro.rotation.x = -1.7 + k * 1.35;
+          bracoD.ombro.rotation.z = 0.08 + k * 0.1;
+          bracoE.ombro.rotation.x = -1.05 + k * 0.5;
+          cajado.rotation.x = 1.4 - k * 0.65;
+          cabeca.rotation.y = -L * 0.4 * (1 - k);
+        }
+      } else if (anim.tipo === 'area') {
         if (p < 0.45) {
           // Carrega: ergue o cajado acima da cabeça
           const k = ease(p / 0.45);
@@ -2843,6 +2955,42 @@ export function criarBossLich(opts = {}) {
       }
       velRunas = 0.8 + carga * 5;
       raioRunas = 0.62 - carga * 0.3;
+    }
+
+    // ---------- Gestos de idle sorteados (olhar em volta, risada, bater o cajado) ----------
+    if (anim.ataqueT <= 0 && !anim.gesto) {
+      anim.proxGesto -= dt;
+      if (anim.proxGesto <= 0 && !andando) {
+        const tipo = sortearSemRepetir(GESTOS_LICH, anim.ultGesto);
+        anim.ultGesto = tipo;
+        anim.gesto = { tipo, t: 0, dur: tipo === 'risada' ? 2.0 : 1.7, lado: Math.random() < 0.5 ? -1 : 1 };
+        anim.proxGesto = 4 + Math.random() * 5;
+      }
+    }
+    if (anim.gesto) {
+      const g = anim.gesto;
+      g.t += dt;
+      const k = Math.sin(Math.min(1, g.t / g.dur) * Math.PI); // 0 → 1 → 0
+      if (g.tipo === 'olhar') {
+        cabeca.rotation.y = cabeca.rotation.y * (1 - k) + g.lado * 0.8 * k;
+        cabeca.rotation.x += k * 0.08;
+        carga = Math.max(carga, k * 0.45);
+      } else if (g.tipo === 'risada') {
+        const sac = Math.sin(g.t * 28);
+        cabeca.rotation.x = -0.06 - k * 0.42;
+        cranio.mandibula.rotation.x = 0.05 + k * (0.22 + sac * 0.08);
+        for (const o of ombreiras) o.position.y += sac * 0.014 * k;
+        tronco.rotation.x -= k * 0.12;
+        carga = Math.max(carga, k * 0.3);
+      } else {
+        // Ergue o cajado e bate no chão no meio do gesto
+        const u = Math.min(1, g.t / g.dur);
+        const sobe = u < 0.5 ? Math.sin((u / 0.5) * Math.PI * 0.5) : Math.max(0, 1 - (u - 0.5) * 8);
+        bracoD.ombro.rotation.x = -0.35 - sobe * 0.7;
+        raiz.position.y += sobe * 0.04;
+        if (u > 0.5 && u < 0.62) carga = Math.max(carga, 0.9);
+      }
+      if (g.t >= g.dur) anim.gesto = null;
     }
 
     // Carga deixa orbe, olhos e coroa mais fortes
@@ -3283,17 +3431,31 @@ export function criarBossAranha(opts = {}) {
   }
 
   // ---------- Animação ----------
-  const DUR = { area: 1.7, teia: 1.5 };
-  const anim = { t: Math.random() * 10, ataqueT: 0, dur: 1, tipo: 'area', proximo: 'teia', impactou: false };
+  // 4 ataques sorteados sem repetir + velocidade/lado/intensidade variando a cada golpe
+  const ATAQUES = ['area', 'teia', 'investida', 'veneno'];
+  const DUR = { area: 1.7, teia: 1.5, investida: 1.35, veneno: 1.8 };
+  const GESTOS = ['cabelo', 'patas', 'sibilo'];
+  const anim = {
+    t: Math.random() * 10, ataqueT: 0, dur: 1, vel: 1, lado: 1, var: 0.5, tipo: 'area', ultimo: '',
+    impactou: false, gesto: null, ultGesto: '', proxGesto: 3 + Math.random() * 3,
+  };
   const _v = new THREE.Vector3();
 
   function dispararAtaque(tipo) {
     if (anim.ataqueT > 0) return;
-    anim.tipo = tipo || anim.proximo;
-    anim.proximo = anim.tipo === 'area' ? 'teia' : 'area';
+    anim.tipo = tipo || sortearSemRepetir(ATAQUES, anim.ultimo);
+    anim.ultimo = anim.tipo;
+    anim.vel = 0.85 + Math.random() * 0.35;
+    anim.lado = Math.random() < 0.5 ? -1 : 1;
+    anim.var = Math.random();
     anim.dur = DUR[anim.tipo] || 1.6;
     anim.ataqueT = anim.dur;
     anim.impactou = false;
+    anim.gesto = null;
+  }
+
+  function avisar(ev) {
+    if (opts.aoAtaque) opts.aoAtaque({ faccao: opts.faccao || 'umbra', var: anim.var, ...ev });
   }
 
   function getPontoMaos(alvo = new THREE.Vector3()) {
@@ -3305,11 +3467,26 @@ export function criarBossAranha(opts = {}) {
     root.updateMatrixWorld(true);
     if (anim.tipo === 'area') {
       const alvo = root.localToWorld(_v.set(0, 0.05, 1.2 * ESCALA)).clone();
-      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'area', origem: alvo.clone(), alvo, raio: 1.3 * ESCALA, faccao: opts.faccao || 'umbra' });
-    } else {
+      avisar({ tipo: 'area', origem: alvo.clone(), alvo, raio: 1.3 * ESCALA });
+    } else if (anim.tipo === 'teia') {
       const origem = getPontoMaos(new THREE.Vector3());
-      const alvo = root.localToWorld(_v.set(0, 0.05, 3.4 * ESCALA)).clone();
-      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'teia', origem, alvo, raio: 0.9 * ESCALA, faccao: opts.faccao || 'umbra' });
+      const alvo = root.localToWorld(_v.set(anim.lado * anim.var * 0.6 * ESCALA, 0.05, (3.0 + anim.var * 0.8) * ESCALA)).clone();
+      avisar({ tipo: 'teia', origem, alvo, raio: 0.9 * ESCALA });
+    } else if (anim.tipo === 'investida') {
+      // Bote: crava as patas da frente e as presas logo à frente
+      const alvo = root.localToWorld(_v.set(0, 0.05, 1.75 * ESCALA)).clone();
+      avisar({ tipo: 'investida', origem: alvo.clone(), alvo, raio: 0.75 * ESCALA });
+    } else {
+      // Veneno: o abdômen sobe por cima do corpo e borrifa gotas em arco
+      const origem = abdomen.localToWorld(new THREE.Vector3(0, 0.15, -0.55));
+      const alvos = [];
+      const n = 3 + Math.round(anim.var * 2);
+      for (let i = 0; i < n; i++) {
+        const a = anim.lado * (-0.5 + (i / (n - 1)) * 1.0) + (Math.random() - 0.5) * 0.15;
+        const d = (2.4 + Math.random() * 1.2) * ESCALA;
+        alvos.push(root.localToWorld(new THREE.Vector3(Math.sin(a) * d, 0.05, Math.cos(a) * d)));
+      }
+      avisar({ tipo: 'veneno', origem, alvo: alvos[0].clone(), alvos, raio: 0.55 * ESCALA });
     }
   }
 
@@ -3382,10 +3559,54 @@ export function criarBossAranha(opts = {}) {
     // ---------- Ataques ----------
     let carga = 0;
     if (anim.ataqueT > 0) {
-      anim.ataqueT = Math.max(0, anim.ataqueT - dt);
+      anim.ataqueT = Math.max(0, anim.ataqueT - dt * anim.vel);
       const pr = 1 - anim.ataqueT / anim.dur;
       const ease = (x) => x * x * (3 - 2 * x);
-      if (anim.tipo === 'area') {
+      if (anim.tipo === 'investida') {
+        // Encolhe pra trás, dá o bote pra frente cravando as patas e volta
+        let z = 0, incl = 0, frente = 0, cint = 0, bracos = 0;
+        if (pr < 0.4) {
+          const k = ease(pr / 0.4);
+          z = -k * 0.16; incl = -k * 0.12; frente = k * 0.55; cint = -k * 0.22; bracos = -k * 0.4; carga = k;
+          raiz.position.y -= k * 0.05;
+        } else if (pr < 0.55) {
+          const s = ease((pr - 0.4) / 0.15);
+          z = -0.16 + s * 0.52; incl = -0.12 + s * 0.36; frente = 0.55 - s * 0.95; cint = -0.22 + s * 0.55; bracos = -0.4 + s * 1.6; carga = 1;
+          if (s >= 0.9 && !anim.impactou) { anim.impactou = true; impacto(); }
+        } else {
+          const k = ease((pr - 0.55) / 0.45);
+          z = 0.36 * (1 - k); incl = 0.24 * (1 - k); frente = -0.4 * (1 - k); cint = 0.33 * (1 - k); bracos = 1.2 * (1 - k); carga = 1 - k;
+        }
+        raiz.position.z = z;
+        raiz.rotation.x = incl;
+        cinturaG.rotation.x = cint;
+        for (const p of patas) {
+          if (p.i <= 1) { p.estado.elev += frente * (p.i === 0 ? 1 : 0.6); p.estado.dobra += Math.max(0, frente) * 0.6; }
+        }
+        bracoD.ombro.rotation.x = -0.15 - bracos * 1.1;
+        bracoE.ombro.rotation.x = -0.45 - bracos * 0.9;
+        bracoD.ombro.rotation.z = 0.35 - Math.max(0, bracos) * 0.3;
+        bracoE.ombro.rotation.z = -0.5 + Math.max(0, bracos) * 0.4;
+        cabeca.rotation.x = Math.max(0, bracos) * 0.15;
+      } else if (anim.tipo === 'veneno') {
+        // Abdômen sobe por cima do corpo (escorpião), pulsa rápido e borrifa
+        let ergue = 0;
+        if (pr < 0.45) { const k = ease(pr / 0.45); ergue = k; carga = k; }
+        else if (pr < 0.62) {
+          const s = (pr - 0.45) / 0.17;
+          ergue = 1 - Math.sin(s * Math.PI) * 0.18; carga = 1;
+          if (s >= 0.2 && !anim.impactou) { anim.impactou = true; impacto(); }
+        } else { const k = ease((pr - 0.62) / 0.38); ergue = 1 - k; carga = 1 - k; }
+        abdomenPivo.rotation.x += ergue * 1.15;
+        const vib = 1 + Math.sin(t * 34) * 0.05 * carga;
+        abdomen.scale.multiplyScalar(vib);
+        raiz.rotation.x = ergue * 0.1;
+        cinturaG.rotation.z += anim.lado * ergue * 0.18;
+        cabeca.rotation.y = cabeca.rotation.y * (1 - ergue) + anim.lado * 0.35 * ergue;
+        bracoD.ombro.rotation.z = 0.35 + ergue * 0.5;
+        bracoE.ombro.rotation.z = -0.5 - ergue * 0.4;
+        for (const p of patas) if (p.i >= 2) p.estado.elev -= ergue * 0.12;
+      } else if (anim.tipo === 'area') {
         // Empina nas patas de trás, ergue as da frente e crava no chão
         let emp = 0;
         let ergue = 0;
@@ -3446,10 +3667,47 @@ export function criarBossAranha(opts = {}) {
           cinturaG.rotation.x = 0.3 * (1 - k);
         }
         // Abdômen se ergue durante o ataque
-        abdomenPivo.rotation.x -= carga * 0.35;
+        abdomenPivo.rotation.x += carga * 0.35;
       }
     } else {
       bolaTeia.visible = false;
+    }
+
+    // ---------- Gestos de idle sorteados (ajeita o cabelo, tamborila as patas, sibila) ----------
+    if (anim.ataqueT <= 0 && !anim.gesto) {
+      anim.proxGesto -= dt;
+      if (anim.proxGesto <= 0 && !andando) {
+        const tipo = sortearSemRepetir(GESTOS, anim.ultGesto);
+        anim.ultGesto = tipo;
+        anim.gesto = { tipo, t: 0, dur: tipo === 'cabelo' ? 2.2 : 1.6, lado: Math.random() < 0.5 ? -1 : 1 };
+        anim.proxGesto = 4 + Math.random() * 5;
+      }
+    }
+    if (anim.gesto) {
+      const g = anim.gesto;
+      g.t += dt;
+      const k = Math.sin(Math.min(1, g.t / g.dur) * Math.PI);
+      if (g.tipo === 'cabelo') {
+        // Leva a mão direita até o cabelo e inclina a cabeça
+        bracoD.ombro.rotation.x = -0.15 - k * 2.5;
+        bracoD.ombro.rotation.z = 0.35 + k * 0.35;
+        bracoD.cotovelo.rotation.x = -0.6 - k * 1.5;
+        cabeca.rotation.z = -k * 0.22;
+        cabeca.rotation.y *= 1 - k * 0.7;
+        for (const m of mechas) m.pivo.rotation.x += k * 0.12 * Math.sin(g.t * 5 + m.fase);
+      } else if (g.tipo === 'patas') {
+        // Tamborila as patas da frente no chão, uma de cada vez
+        for (const p of patas) {
+          if (p.i <= 1) p.estado.elev += Math.max(0, Math.sin(g.t * 13 + (p.lado > 0 ? 0 : Math.PI) + p.i)) * 0.28 * k;
+        }
+      } else {
+        // Sibila: inclina pra frente, olhos acendem, abdômen tremendo
+        cinturaG.rotation.x += k * 0.25;
+        cabeca.rotation.x = -k * 0.12;
+        abdomen.scale.multiplyScalar(1 + Math.sin(g.t * 40) * 0.03 * k);
+        carga = Math.max(carga, k * 0.6);
+      }
+      if (g.t >= g.dur) anim.gesto = null;
     }
     matVeia.emissiveIntensity += carga * 2.0;
     matOlho.emissiveIntensity += carga * 2.5;
