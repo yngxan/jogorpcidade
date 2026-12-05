@@ -7,8 +7,8 @@ Jogo web 3D em Three.js com estética **PS1 HD / Dark Fantasy** (Solaris × Umbr
 Só precisa ter **Node.js** instalado (v18+):
 
 ```bash
-git clone <URL_DO_REPO>
-cd reinos-da-muralha
+git clone https://github.com/yngxan/jogorpcidade.git
+cd jogorpcidade
 node server.mjs
 ```
 
