@@ -1157,6 +1157,9 @@ export function criarMapaMuralha(opcoes = {}) {
     luzBounce.intensity = L.bounce;
     luzBounce.color.copy(L.corBounce);
     luzLuaNoite.intensity = L.lua;
+    // Performance: mapa de sombra só é re-renderizado quando a luz está acesa
+    luzSolDia.shadow.autoUpdate = L.sol > 0.05;
+    luzLuaNoite.shadow.autoUpdate = L.lua > 0.02;
     matJanela.emissiveIntensity = L.janela;
     for (const l of luzesFogo) l.intensity = L.fogo;
     const alvoCena = cenaVinculada;

@@ -7,6 +7,7 @@ import { criarSkin, criarPet } from './skins3d.js';
 import { TRABALHOS, NOMES_CASAS, criarMoradorEstado, desenharCarteiraCanvas } from './economia.js';
 import { criarChat } from './chat.js';
 import { criarVFX } from './vfx.js';
+import { criarLotes3D } from './lotes3d.js';
 
 const canvas = document.getElementById('cena');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
@@ -37,6 +38,11 @@ function tremer(v) {
 }
 const mapa = criarMapaMuralha({ vfx: vfxMapa, aoEvento: (tipo, p) => eventoVisual(tipo, p) });
 cena.add(mapa.grupo);
+// Performance: milhares de malhas estáticas do mapa viram poucos lotes (1 chamada de desenho cada).
+// ?semlotes=1 desliga (pra comparar/depurar).
+const lotesMapa = new URLSearchParams(location.search).has('semlotes') ? null : criarLotes3D(mapa.grupo);
+// Sincroniza dentro do render: logo depois do three atualizar as matrizes e antes de desenhar
+if (lotesMapa) cena.onBeforeRender = () => { if (mapa.grupo.visible) lotesMapa.sincronizar(undefined, false); };
 
 // Cena 2: Meu Quarto (com Guerreiro/Mago Anime PS1 + Skins Especiais + Pets 3D)
 const grupoQuarto = new THREE.Group();
