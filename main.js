@@ -28,7 +28,7 @@ const cena = new THREE.Scene();
 cena.background = new THREE.Color(0x6ea6dc);
 cena.fog = new THREE.Fog(0x8ec0e8, 62, 175);
 
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 520);
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2200);
 
 const luzAmb = new THREE.HemisphereLight(0xaad0ff, 0x423526, 0.85);
 cena.add(luzAmb);
@@ -441,14 +441,14 @@ function sincronizarRede(opcoes = {}) {
 
 function maxCamDistMapa() {
   const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 46;
-  return 58.0 + Math.max(0, (raio - 46) / 71.3) * 58.0;
+  return 58.0 + Math.max(0, raio - 46) * 1.03;
 }
 
 function maxCamPanMapa() {
   const f = mapa.getFatorExpansao ? mapa.getFatorExpansao() : 1.0;
   return {
-    x: 42 * f,
-    zMin: -36 * (1 + (f - 1) * 1.15),
+    x: 48 * f,
+    zMin: -38 * (1 + (f - 1) * 1.32),
     zMax: 36 * (1 + (f - 1) * 0.65),
   };
 }
@@ -3525,7 +3525,11 @@ function aplicarSimulacaoIlhaDemo(qtd) {
   if (demoPopInfoEl) {
     demoPopInfoEl.textContent = `${qtd.toLocaleString('pt-BR')} players`;
   }
-  if (qtd >= 1000) {
+  if (qtd >= 100000) {
+    vooAlvo = { x: 0, y: 2.0, z: -130, dist: 350, pitch: 0.72 };
+  } else if (qtd >= 10000) {
+    vooAlvo = { x: 0, y: 1.8, z: -72, dist: 215, pitch: 0.65 };
+  } else if (qtd >= 1000) {
     vooAlvo = { x: 0, y: 1.5, z: -26, dist: 112, pitch: 0.62 };
   } else if (qtd >= 500) {
     vooAlvo = { x: 0, y: 1.5, z: -18, dist: 84, pitch: 0.56 };
@@ -3541,6 +3545,8 @@ document.getElementById('demo-pop-0')?.addEventListener('click', () => aplicarSi
 document.getElementById('demo-pop-100')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(100));
 document.getElementById('demo-pop-500')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(500));
 document.getElementById('demo-pop-1000')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(1000));
+document.getElementById('demo-pop-10000')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(10000));
+document.getElementById('demo-pop-100000')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(100000));
 
 // ============================================================
 // CONTROLES DE CÂMERA + MULTI-TOUCH + RAYCASTER DE CLIQUE
@@ -3803,7 +3809,7 @@ canvas.addEventListener('wheel', (e) => {
   seguirZoomAlvo = null;
   const minD = tela === 'mapa' ? 3.5 : (tela === 'dungeon' ? 6.5 : 1.7);
   const maxD = tela === 'mapa' ? maxCamDistMapa() : (tela === 'dungeon' ? 17.5 : 4.8);
-  const fator = tela === 'mapa' ? 0.012 : (tela === 'dungeon' ? 0.008 : 0.002);
+  const fator = tela === 'mapa' ? Math.max(0.012, camDist * 0.00075) : (tela === 'dungeon' ? 0.008 : 0.002);
   camDist = Math.max(minD, Math.min(maxD, camDist + e.deltaY * fator));
 }, { passive: false });
 

@@ -30,18 +30,18 @@ graph LR
 - `vendor/three.module.min.js` ← usado por 11
 - `ps1.js` ← usado por 8
 - `personagens.js` ← usado por 2
-- `vfx.js` ← usado por 2
-- `skins3d.js` ← usado por 2
 - `dungeon3d.js` ← usado por 2
-- `net.js` ← usado por 1
-- `missoes.js` ← usado por 1
-- `economia.js` ← usado por 1
+- `skins3d.js` ← usado por 2
+- `vfx.js` ← usado por 2
 - `chat.js` ← usado por 1
 - `mapa.js` ← usado por 1
-- `vfx3d.js` ← usado por 1
 - `quarto.js` ← usado por 1
-- `audio.js` ← usado por 1
+- `economia.js` ← usado por 1
+- `net.js` ← usado por 1
 - `lotes3d.js` ← usado por 1
+- `audio.js` ← usado por 1
+- `missoes.js` ← usado por 1
+- `vfx3d.js` ← usado por 1
 
 ## Arquivos
 ### `./`
@@ -50,10 +50,10 @@ graph LR
 - **chat.js** · 257 linhas · funções: formatarHoraAgora, normalizarMsg, criarChat · usado por 1
 - **dungeon3d.js** · 550 linhas · funções: criarMateriais, criarCaveira, criarTocha, criarBraseiro, animarFogo, criarPedregulho, geradorAleatorio, criarEntradaDungeon, criarArenaDungeon · usa: ps1.js, three.module.min.js · usado por 2
 - **economia.js** · 830 linhas · funções: getObrasLocal, setObrasLocal, energiaMaxPorNivel, normalizarLoteLocal, normalizarBairro, hashArroba, criarMoradorEstado, desenharCarteiraCanvas, quebrarLinhasCanvas, gerarCardStories, baixarCardStories · usado por 1
-- **expansao.js** · 675 linhas · funções: distAng, fatorBaiaIlha, raioIlhaBase, calcFatorExpansao, expandirPontoIlha, estaNoPlatoExpandido, minFatorParaPonto, mesclarGeometrias, criarGeoTelhado2Aguas, hashDet, pontoBloqueadoPorMarco, criarSistemaExpansao · usa: ps1.js, three.module.min.js · usado por 1
-- **index.html** · 1515 linhas
+- **expansao.js** · 960 linhas · funções: distAng, fatorBaiaIlha, raioIlhaBase, calcFatorExpansao, fatorParaPop, expandirPontoIlha, estaNoPlatoExpandido, minFatorParaPonto, mesclarGeometrias, criarGeoTelhado2Aguas, hashDet, pontoBloqueadoPorMarco, criarSistemaExpansao · usa: ps1.js, three.module.min.js · usado por 1
+- **index.html** · 1517 linhas
 - **lotes3d.js** · 246 linhas · funções: chaveGeometria, chaveMaterial, podeAgrupar, criarLotes3D · usa: three.module.min.js · usado por 1
-- **main.js** · 4557 linhas · funções: tremer, paraTela, ondaEm, eventoVisual, aplicarModoTela, vfxAtual, avatarAtivo, posEfeito, acaoAvatar, setSeguirBoneco, sincronizarBotoesDemoFase, sincronizarBonecoMapa, atualizarBotaoSom, sincronizarMusicaContexto … (+98) · usa: audio.js, chat.js, dungeon3d.js, economia.js, lotes3d.js, mapa.js, missoes.js, net.js, personagens.js, ps1.js, quarto.js, skins3d.js, three.module.min.js, vfx.js, vfx3d.js
+- **main.js** · 4563 linhas · funções: tremer, paraTela, ondaEm, eventoVisual, aplicarModoTela, vfxAtual, avatarAtivo, posEfeito, acaoAvatar, setSeguirBoneco, sincronizarBotoesDemoFase, sincronizarBonecoMapa, atualizarBotaoSom, sincronizarMusicaContexto … (+98) · usa: audio.js, chat.js, dungeon3d.js, economia.js, lotes3d.js, mapa.js, missoes.js, net.js, personagens.js, ps1.js, quarto.js, skins3d.js, three.module.min.js, vfx.js, vfx3d.js
 - **mapa.js** · 2790 linhas · funções: nomeSimulado, criarTelhadoDuasAguas, criarMapaMuralha · usa: dungeon3d.js, expansao.js, personagens.js, ps1.js, skins3d.js, three.module.min.js · usado por 1
 - **missoes.js** · 161 linhas · funções: dataHojeLocal, criarEstadoVazio, criarMissoesDiarias · usado por 1
 - **net.js** · 497 linhas · funções: normalizarUrlWS, resolverUrlWS, empacotarJogador, criarClienteRede · usado por 1

@@ -1,6 +1,6 @@
 // Expansão Dinâmica da Ilha · Reinos da Muralha
-// Renderiza até 1.000+ casas PS1, estradas automáticas e muralha estendida via THREE.InstancedMesh (12 draw calls!)
-// com crescimento orgânico da ilha pra trás (-Z) e pros lados (-X / +X) + animação em onda (~1.5s).
+// Renderiza até 1.040 casas PS1 detalhadas (0..1.000 players) + Camada Macro Metrópole LOD (~3.500–5.000 instâncias até 100.000 players)
+// com crescimento orgânico da ilha pra trás (-Z) e pros lados (-X / +X) + animação em onda (~1.8s) e custo zero em repouso.
 import * as THREE from './vendor/three.module.min.js';
 import { matPS1, uvCaixa } from './ps1.js';
 
@@ -28,7 +28,18 @@ export function raioIlhaBase(ang) {
 export function calcFatorExpansao(populacao) {
   const pop = Math.max(0, Number(populacao) || 0);
   if (pop <= 0) return 1.0;
-  return 1.0 + 1.55 * Math.pow(Math.min(1.25, pop / 1000), 0.62);
+  if (pop <= 1000) return 1.0 + 1.55 * Math.pow(pop / 1000, 0.62);
+  if (pop <= 10000) return 2.55 + 2.05 * Math.log10(pop / 1000);
+  const clamped = Math.min(100000, pop);
+  return 4.6 + 2.8 * Math.log10(clamped / 10000);
+}
+
+export function fatorParaPop(fator) {
+  const f = Math.max(1.0, Number(fator) || 1.0);
+  if (f <= 1.0) return 0;
+  if (f <= 2.55) return 1000 * Math.pow((f - 1.0) / 1.55, 1 / 0.62);
+  if (f <= 4.6) return 1000 * Math.pow(10, (f - 2.55) / 2.05);
+  return Math.min(100000, 10000 * Math.pow(10, (f - 4.6) / 2.8));
 }
 
 // Expande um ponto base da ilha para trás (-Z), para os lados (±X) e asas laterais (+Z),
@@ -71,12 +82,12 @@ export function estaNoPlatoExpandido(x, z, fator, margem = 0.86) {
   return Math.hypot(x0, z0) <= raioIlhaBase(ang) * margem;
 }
 
-function minFatorParaPonto(x, z, margem = 0.86) {
+function minFatorParaPonto(x, z, margem = 0.86, maxFator = 7.45) {
   if (estaNoPlatoExpandido(x, z, 1.0, margem)) return 1.0;
-  if (!estaNoPlatoExpandido(x, z, 2.72, margem)) return 99;
+  if (!estaNoPlatoExpandido(x, z, maxFator, margem)) return 99;
   let lo = 1.0;
-  let hi = 2.72;
-  for (let i = 0; i < 12; i++) {
+  let hi = maxFator;
+  for (let i = 0; i < 14; i++) {
     const mid = (lo + hi) * 0.5;
     if (estaNoPlatoExpandido(x, z, mid, margem)) hi = mid;
     else lo = mid;
@@ -86,8 +97,10 @@ function minFatorParaPonto(x, z, margem = 0.86) {
 
 function mesclarGeometrias(lista) {
   let totalVerts = 0;
-  const convertidas = lista.map(({ geo, pos, rotZ }) => {
+  const convertidas = lista.map(({ geo, pos, rotZ, rotY, scale }) => {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    if (scale) g.scale(scale[0], scale[1], scale[2]);
+    if (rotY) g.rotateY(rotY);
     if (rotZ) g.rotateZ(rotZ);
     if (pos) g.translate(pos[0], pos[1], pos[2]);
     totalVerts += g.attributes.position.count;
@@ -221,8 +234,8 @@ export function criarSistemaExpansao(grupoPai, materiais) {
       if (pontoBloqueadoPorMarco(cx, cz)) continue;
       if (pertoDeAvenida(cx, cz)) continue;
       const minF = Math.max(
-        minFatorParaPonto(cx, cz, 0.89),
-        minFatorParaPonto(-cx, cz, 0.89)
+        minFatorParaPonto(cx, cz, 0.89, 2.65),
+        minFatorParaPonto(-cx, cz, 0.89, 2.65)
       );
       if (minF > 2.54) continue;
       // Distância orgânica a partir do núcleo da cidade pra crescer do centro pros lados e pra trás
@@ -324,7 +337,7 @@ export function criarSistemaExpansao(grupoPai, materiais) {
       // Evita sobrepor exatamente a rua interna existente
       if (Math.abs(cx - 10.5) < 0.8 && cz >= -14.5 && cz <= 14.5) continue;
       if (Math.abs(cz) < 0.8 && cx <= 35.0) continue;
-      const minF = minFatorParaPonto(cx, cz, 0.87);
+      const minF = minFatorParaPonto(cx, cz, 0.87, 2.65);
       if (minF > 2.45) continue;
       const popReq = popMinimaPerto(cx, cz, ehAvenida ? 7.5 : 5.5);
       if (popReq > 1020) continue;
@@ -376,15 +389,131 @@ export function criarSistemaExpansao(grupoPai, materiais) {
   estradasTerra.sort((a, b) => a.popReq - b.popReq);
 
   // =======================================================
-  // 3. MURALHA DIVISÓRIA ESTENDIDA PRA TRÁS (x = 0, z < -46)
+  // 3. MURALHA DIVISÓRIA ESTENDIDA PRA TRÁS (x = 0, z < -46 até o fim da mega-ilha)
   // =======================================================
   const blocosMuralhaExp = [];
-  for (let s = 0; s < 26; s++) {
+  for (let s = 0; s < 145; s++) {
     const z = -46.2 - s * 2.55;
-    const minF = minFatorParaPonto(0, z, 0.94);
-    if (minF > 2.45) break;
+    const minF = minFatorParaPonto(0, z, 0.96, 7.45);
+    if (minF > 7.36) break;
     blocosMuralhaExp.push({ z, minF, par: s % 2 === 0 });
   }
+
+  // =======================================================
+  // 3B. CAMADA MACRO METRÓPOLE LOD (1.000..100.000 PLAYERS · ~3.500–5.000 INSTÂNCIAS)
+  // =======================================================
+  const AVENIDAS_IMP_X = [10.5, 27.4, 60.0, 93.6, 136.0, 180.0, 224.0, 268.0, 312.0];
+  const AVENIDAS_IMP_Z = [0, -51.4, -86.2, -134.0, -182.0, -230.0, -278.0, -326.0, 34.0, 74.0];
+
+  function pertoDeAvenidaMacro(cx, cz) {
+    for (const ax of AVENIDAS_IMP_X) {
+      if (ax === 10.5 && cz > -15.0) continue;
+      if (Math.abs(cx - ax) < 6.0) return true;
+    }
+    for (const az of AVENIDAS_IMP_Z) {
+      if (az > 14 && cx < 24.0) continue;
+      if (Math.abs(cz - az) < 6.0) return true;
+    }
+    return false;
+  }
+
+  // Avenidas Imperiais cortando os anéis externos em direção ao centro
+  const avenidasMacro = [];
+  function adicionarAvenidaImperial(cx0, cz0, cx1, cz1, largura = 4.6) {
+    const dist = Math.hypot(cx1 - cx0, cz1 - cz0);
+    const passos = Math.max(1, Math.round(dist / 22.0));
+    const horiz = Math.abs(cx1 - cx0) >= Math.abs(cz1 - cz0);
+    const tileW = horiz ? (dist / passos) * 0.98 : largura;
+    const tileD = horiz ? largura : (dist / passos) * 0.98;
+    for (let s = 0; s < passos; s++) {
+      const k = (s + 0.5) / passos;
+      const cx = cx0 + (cx1 - cx0) * k;
+      const cz = cz0 + (cz1 - cz0) * k;
+      const minF = Math.max(
+        minFatorParaPonto(cx, cz, 0.89, 7.45),
+        minFatorParaPonto(-cx, cz, 0.89, 7.45)
+      );
+      if (minF <= 2.53 || minF > 7.34) continue;
+      for (const lado of [-1, 1]) {
+        avenidasMacro.push({
+          x: lado * cx,
+          z: cz,
+          w: tileW,
+          d: tileD,
+          minF,
+        });
+      }
+    }
+  }
+
+  for (const ax of AVENIDAS_IMP_X) {
+    if (ax === 10.5) {
+      adicionarAvenidaImperial(ax, -92.0, ax, -365.0, 4.2);
+    } else if (ax <= 94.0) {
+      adicionarAvenidaImperial(ax, -92.0, ax, -365.0, 4.6);
+      adicionarAvenidaImperial(ax, 38.0, ax, 118.0, 4.2);
+    } else {
+      adicionarAvenidaImperial(ax, -365.0, ax, 118.0, 4.6);
+    }
+  }
+  for (const az of AVENIDAS_IMP_Z) {
+    if (az === 0) {
+      adicionarAvenidaImperial(92.0, 0, 345.0, 0, 5.0);
+    } else if (az > 14) {
+      adicionarAvenidaImperial(24.0, az, 335.0, az, 4.2);
+    } else {
+      const xIni = az >= -88.0 ? 92.0 : 10.5;
+      adicionarAvenidaImperial(xIni, az, 345.0, az, 4.6);
+    }
+  }
+  avenidasMacro.sort((a, b) => a.minF - b.minF);
+
+  // Candidatos de quarteirões/cidadelas densas nos anéis externos (minF > 2.56 até 7.32)
+  const candidatosMacro = [];
+  const MACRO_STEP = 9.4;
+  for (let cz = -362.0; cz <= 112.0; cz += MACRO_STEP) {
+    for (let cx = 17.5; cx <= 340.0; cx += MACRO_STEP) {
+      if (pertoDeAvenidaMacro(cx, cz)) continue;
+      const minF = Math.max(
+        minFatorParaPonto(cx, cz, 0.89, 7.45),
+        minFatorParaPonto(-cx, cz, 0.89, 7.45)
+      );
+      if (minF <= 2.56 || minF > 7.32) continue;
+      const h = hashDet(Math.round(cx), Math.round(cz), 97);
+      const jitter = (h % 100) * 0.0015;
+      candidatosMacro.push({ cx, cz, minF, peso: minF + jitter, h });
+    }
+  }
+  candidatosMacro.sort((a, b) => a.peso - b.peso);
+
+  const MAX_MACRO_POR_LADO = Math.min(450, candidatosMacro.length);
+  const blocosMacro = [];
+  for (let i = 0; i < MAX_MACRO_POR_LADO; i++) {
+    const c = candidatosMacro[i];
+    for (const faccao of ['solaris', 'umbra']) {
+      const lado = faccao === 'solaris' ? -1 : 1;
+      const h = hashDet(i, lado + 5, 131);
+      const rotY = (h % 4) * (Math.PI / 2);
+      const esc = 0.78 + ((h >> 3) % 14) * 0.01; // 0.78..0.91
+      const temTorre = (h % 100) < 42;
+      blocosMacro.push({
+        x: lado * c.cx,
+        z: c.cz,
+        minF: c.minF,
+        rotY,
+        esc,
+        temTorre,
+        faccao,
+        corTelhado: faccao === 'solaris'
+          ? [0xa82a32, 0xc23c2a, 0xd46a28, 0x98242c][h % 4]
+          : [0x3a2a8c, 0x2e48a4, 0x5432b4, 0x24589c][h % 4],
+        corTorre: faccao === 'solaris'
+          ? [0xd88828, 0xb83630, 0xe0a438][h % 3]
+          : [0x4c38b8, 0x3866c4, 0x6c42d8][h % 3],
+      });
+    }
+  }
+  blocosMacro.sort((a, b) => a.minF - b.minF);
 
   // =======================================================
   // 4. INSTANCED MESHES (POUQUÍSSIMOS DRAW CALLS!)
@@ -428,6 +557,65 @@ export function criarSistemaExpansao(grupoPai, materiais) {
   const instEstradaPedra = criarInst(geoCaixa, matCalcada, estradasPedra.length, false, true);
   const instEstradaTerra = criarInst(geoCaixa, matTerra, estradasTerra.length, false, true);
   const instMuralhaExp = criarInst(geoCaixa, matPedra, blocosMuralhaExp.length, true, true);
+
+  // Geometrias mescladas da Camada Macro Metrópole (cidadelas densas em 1 draw call por camada!)
+  const geoMacroBase = uvCaixa(mesclarGeometrias([
+    { geo: new THREE.BoxGeometry(10.2, 1.1, 10.2), pos: [0, 0.55, 0] },
+    { geo: new THREE.BoxGeometry(4.8, 1.6, 4.6), pos: [-2.1, 1.35, 1.7] },
+    { geo: new THREE.BoxGeometry(5.0, 1.4, 4.8), pos: [2.2, 1.25, -1.8] },
+  ]), 1.6);
+
+  const geoMacroCorpo = uvCaixa(mesclarGeometrias([
+    { geo: new THREE.BoxGeometry(5.0, 3.1, 4.2), pos: [-1.7, 2.95, -1.4] },
+    { geo: new THREE.BoxGeometry(4.2, 2.5, 4.6), pos: [2.3, 2.45, 1.8] },
+    { geo: new THREE.BoxGeometry(3.8, 2.2, 3.6), pos: [-2.2, 2.2, 2.3] },
+  ]), 1.4);
+
+  const geoTelhA = criarGeoTelhado2Aguas(5.3, 4.4, 2.1);
+  const geoTelhB = criarGeoTelhado2Aguas(4.8, 4.3, 1.85);
+  const geoTelhC = criarGeoTelhado2Aguas(4.0, 3.8, 1.6);
+  const geoMacroTelhado = uvCaixa(mesclarGeometrias([
+    { geo: geoTelhA, pos: [-1.7, 4.5, -1.4] },
+    { geo: geoTelhB, pos: [2.3, 3.7, 1.8], rotY: Math.PI / 2 },
+    { geo: geoTelhC, pos: [-2.2, 3.3, 2.3] },
+  ]), 1.4);
+  geoTelhA.dispose();
+  geoTelhB.dispose();
+  geoTelhC.dispose();
+
+  const geoMacroJanelas = uvCaixa(mesclarGeometrias([
+    // Prédio principal (frente e trás + laterais)
+    { geo: new THREE.BoxGeometry(0.95, 0.72, 0.24), pos: [-2.9, 3.2, 0.72] },
+    { geo: new THREE.BoxGeometry(0.95, 0.72, 0.24), pos: [-0.5, 3.2, 0.72] },
+    { geo: new THREE.BoxGeometry(0.95, 0.72, 0.24), pos: [-1.7, 3.2, -3.52] },
+    { geo: new THREE.BoxGeometry(0.24, 0.72, 0.95), pos: [-4.22, 3.2, -1.4] },
+    // Prédio secundário
+    { geo: new THREE.BoxGeometry(0.85, 0.65, 0.24), pos: [2.3, 2.6, 4.12] },
+    { geo: new THREE.BoxGeometry(0.24, 0.65, 0.85), pos: [4.42, 2.6, 1.8] },
+    { geo: new THREE.BoxGeometry(0.24, 0.65, 0.85), pos: [0.18, 2.6, 1.8] },
+    // Terceiro prédio
+    { geo: new THREE.BoxGeometry(0.80, 0.60, 0.24), pos: [-2.2, 2.3, 4.12] },
+    { geo: new THREE.BoxGeometry(0.24, 0.60, 0.80), pos: [-4.12, 2.3, 2.3] },
+    // Luz da base/muralha do quarteirão
+    { geo: new THREE.BoxGeometry(1.1, 0.45, 0.24), pos: [2.2, 1.35, -4.22] },
+  ]), 0.8);
+
+  const geoMacroTorre = uvCaixa(mesclarGeometrias([
+    { geo: new THREE.CylinderGeometry(1.45, 1.75, 6.4, 6), pos: [2.3, 4.2, -1.9] },
+    { geo: new THREE.CylinderGeometry(1.75, 1.65, 0.65, 6), pos: [2.3, 7.35, -1.9] },
+  ]), 1.3);
+  const geoMacroTorreTelhado = uvCaixa(mesclarGeometrias([
+    { geo: new THREE.ConeGeometry(2.05, 3.2, 6), pos: [2.3, 9.25, -1.9] },
+  ]), 1.2);
+
+  const blocosMacroTorre = blocosMacro.filter((b) => b.temTorre);
+  const instMacroBase = criarInst(geoMacroBase, matPedraEscura, blocosMacro.length, false, false);
+  const instMacroCorpo = criarInst(geoMacroCorpo, matReboco, blocosMacro.length, false, false);
+  const instMacroTelhado = criarInst(geoMacroTelhado, matTelhadoInst, blocosMacro.length, false, false);
+  const instMacroJanelas = criarInst(geoMacroJanelas, matJanela, blocosMacro.length, false, false);
+  const instMacroTorre = criarInst(geoMacroTorre, matPedraClara, blocosMacroTorre.length, false, false);
+  const instMacroTorreTelhado = criarInst(geoMacroTorreTelhado, matTelhadoInst, blocosMacroTorre.length, false, false);
+  const instMacroAvenida = criarInst(geoCaixa, matCalcada, avenidasMacro.length, false, false);
 
   // Pré-calcula transformações base de cada peça (zero alocação no loop!)
   const _m = new THREE.Matrix4();
@@ -511,8 +699,28 @@ export function criarSistemaExpansao(grupoPai, materiais) {
   }
   if (instMuralhaExp.instanceColor) instMuralhaExp.instanceColor.needsUpdate = true;
 
+  // Pré-calcula matrizes e cores da Camada Macro Metrópole
+  const pecasMacro = blocosMacro.map((b, i) => {
+    const mat = montarTransform(b.x, 0, b.z, b.rotY, b.esc, b.esc, b.esc);
+    instMacroTelhado.setColorAt(i, _cor.setHex(b.corTelhado));
+    return { minF: b.minF, mat };
+  });
+  if (instMacroTelhado.instanceColor) instMacroTelhado.instanceColor.needsUpdate = true;
+
+  const pecasMacroTorre = blocosMacroTorre.map((b, i) => {
+    const mat = montarTransform(b.x, 0, b.z, b.rotY, b.esc, b.esc, b.esc);
+    instMacroTorreTelhado.setColorAt(i, _cor.setHex(b.corTorre));
+    return { minF: b.minF, mat };
+  });
+  if (instMacroTorreTelhado.instanceColor) instMacroTorreTelhado.instanceColor.needsUpdate = true;
+
+  const pecasMacroAvenida = avenidasMacro.map((a) => ({
+    minF: a.minF,
+    mat: montarTransform(a.x, 0.032, a.z, 0, a.w, 0.064, a.d),
+  }));
+
   // =======================================================
-  // 5. ANIMAÇÃO SUAVE (~1.5s EM ONDA DO CENTRO PRA FORA)
+  // 5. ANIMAÇÃO SUAVE (~1.8s EM ONDA DO CENTRO PRA FORA · ZERO CUSTO EM REPOUSO)
   // =======================================================
   let popAlvo = 0;
   let popInicio = 0;
@@ -521,19 +729,25 @@ export function criarSistemaExpansao(grupoPai, materiais) {
   let fatorInicio = 1.0;
   let fatorAtual = 1.0;
   let animT = 1.0;
-  const DURACAO_ANIM = 1.5;
+  let duracaoAnimAtual = 1.5;
 
   const _posM = new THREE.Vector3();
   const _quatM = new THREE.Quaternion();
   const _sclM = new THREE.Vector3();
   const _matTmp = new THREE.Matrix4();
 
-  function atualizarInstanciasPecas(inst, pecas, popAtual, faixaOnda) {
+  function atualizarInstanciasPecas(inst, pecas, popAtual, faixaOnda, finalizado = false) {
     let vis = 0;
     const len = pecas.length;
     while (vis < len && pecas[vis].popReq <= popAtual) vis++;
     inst.count = vis;
     if (vis === 0) return;
+
+    if (finalizado) {
+      for (let i = 0; i < vis; i++) inst.setMatrixAt(i, pecas[i].mat);
+      inst.instanceMatrix.needsUpdate = true;
+      return;
+    }
 
     for (let i = 0; i < vis; i++) {
       const p = pecas[i];
@@ -555,12 +769,18 @@ export function criarSistemaExpansao(grupoPai, materiais) {
     inst.instanceMatrix.needsUpdate = true;
   }
 
-  function atualizarInstanciasEstrada(inst, pecas, popAtual, faixaOnda) {
+  function atualizarInstanciasEstrada(inst, pecas, popAtual, faixaOnda, finalizado = false) {
     let vis = 0;
     const len = pecas.length;
     while (vis < len && pecas[vis].popReq <= popAtual) vis++;
     inst.count = vis;
     if (vis === 0) return;
+
+    if (finalizado) {
+      for (let i = 0; i < vis; i++) inst.setMatrixAt(i, pecas[i].mat);
+      inst.instanceMatrix.needsUpdate = true;
+      return;
+    }
 
     for (let i = 0; i < vis; i++) {
       const p = pecas[i];
@@ -572,6 +792,48 @@ export function criarSistemaExpansao(grupoPai, materiais) {
         p.mat.decompose(_posM, _quatM, _sclM);
         _sclM.x *= s;
         _sclM.z *= s;
+        _matTmp.compose(_posM, _quatM, _sclM);
+        inst.setMatrixAt(i, _matTmp);
+      }
+    }
+    inst.instanceMatrix.needsUpdate = true;
+  }
+
+  function atualizarInstanciasMacro(inst, pecas, fator, faixaFator, ehEstrada = false, finalizado = false) {
+    if (fator <= 2.46) {
+      if (inst.count !== 0) inst.count = 0;
+      return;
+    }
+    let vis = 0;
+    const len = pecas.length;
+    const fLimite = fator - 0.03;
+    while (vis < len && pecas[vis].minF <= fLimite) vis++;
+    inst.count = vis;
+    if (vis === 0) return;
+
+    if (finalizado) {
+      for (let i = 0; i < vis; i++) inst.setMatrixAt(i, pecas[i].mat);
+      inst.instanceMatrix.needsUpdate = true;
+      return;
+    }
+
+    for (let i = 0; i < vis; i++) {
+      const p = pecas[i];
+      const delta = fLimite - p.minF;
+      if (delta >= faixaFator) {
+        inst.setMatrixAt(i, p.mat);
+      } else {
+        const s = Math.max(0.03, delta / faixaFator);
+        p.mat.decompose(_posM, _quatM, _sclM);
+        if (ehEstrada) {
+          _sclM.x *= s;
+          _sclM.z *= s;
+        } else {
+          const bounce = s + Math.sin(s * Math.PI) * 0.18;
+          _sclM.y *= bounce;
+          _sclM.x *= Math.min(1, 0.45 + s * 0.55);
+          _sclM.z *= Math.min(1, 0.45 + s * 0.55);
+        }
         _matTmp.compose(_posM, _quatM, _sclM);
         inst.setMatrixAt(i, _matTmp);
       }
@@ -598,41 +860,52 @@ export function criarSistemaExpansao(grupoPai, materiais) {
     instMuralhaExp.instanceMatrix.needsUpdate = true;
   }
 
-  function aplicarEstadoVisual(pop, fator, muroCaido = 0) {
-    const faixaOnda = Math.max(36, Math.abs(popAlvo - popInicio) * 0.14);
-    atualizarInstanciasPecas(instBasePedra, peçasBase, pop, faixaOnda);
-    atualizarInstanciasPecas(instCorpoReboco, peçasCorpo, pop, faixaOnda);
-    atualizarInstanciasPecas(instTelhado2Aguas, peçasTelh2A, pop, faixaOnda);
-    atualizarInstanciasPecas(instChamine, peçasChamine, pop, faixaOnda);
-    atualizarInstanciasPecas(instTorrePedra, peçasTorre, pop, faixaOnda);
-    atualizarInstanciasPecas(instTelhadoCone, peçasCone, pop, faixaOnda);
-    atualizarInstanciasPecas(instPontaOuro, peçasPonta, pop, faixaOnda);
-    atualizarInstanciasPecas(instPorta, peçasPorta, pop, faixaOnda);
-    atualizarInstanciasPecas(instJanela, peçasJanela, pop, faixaOnda);
+  function aplicarEstadoVisual(pop, fator, muroCaido = 0, finalizado = false) {
+    const faixaOnda = Math.max(36, Math.min(260, Math.abs(popAlvo - popInicio) * 0.14));
+    atualizarInstanciasPecas(instBasePedra, peçasBase, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instCorpoReboco, peçasCorpo, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instTelhado2Aguas, peçasTelh2A, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instChamine, peçasChamine, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instTorrePedra, peçasTorre, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instTelhadoCone, peçasCone, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instPontaOuro, peçasPonta, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instPorta, peçasPorta, pop, faixaOnda, finalizado);
+    atualizarInstanciasPecas(instJanela, peçasJanela, pop, faixaOnda, finalizado);
 
-    atualizarInstanciasEstrada(instEstradaPedra, peçasEstPedra, pop, faixaOnda);
-    atualizarInstanciasEstrada(instEstradaTerra, peçasEstTerra, pop, faixaOnda);
+    atualizarInstanciasEstrada(instEstradaPedra, peçasEstPedra, pop, faixaOnda, finalizado);
+    atualizarInstanciasEstrada(instEstradaTerra, peçasEstTerra, pop, faixaOnda, finalizado);
+
+    const faixaFator = Math.max(0.24, Math.abs(fatorAlvo - fatorInicio) * 0.16);
+    atualizarInstanciasMacro(instMacroBase, pecasMacro, fator, faixaFator, false, finalizado);
+    atualizarInstanciasMacro(instMacroCorpo, pecasMacro, fator, faixaFator, false, finalizado);
+    atualizarInstanciasMacro(instMacroTelhado, pecasMacro, fator, faixaFator, false, finalizado);
+    atualizarInstanciasMacro(instMacroJanelas, pecasMacro, fator, faixaFator, false, finalizado);
+    atualizarInstanciasMacro(instMacroTorre, pecasMacroTorre, fator, faixaFator, false, finalizado);
+    atualizarInstanciasMacro(instMacroTorreTelhado, pecasMacroTorre, fator, faixaFator, false, finalizado);
+    atualizarInstanciasMacro(instMacroAvenida, pecasMacroAvenida, fator, faixaFator, true, finalizado);
+
     atualizarMuralhaEstendida(fator, muroCaido);
   }
 
   function definirPopulacao(qtd, imediato = false) {
-    const alvo = Math.max(0, Math.min(1200, Math.round(Number(qtd) || 0)));
+    const alvo = Math.max(0, Math.min(100000, Math.round(Number(qtd) || 0)));
     popInicio = popVisual;
     popAlvo = alvo;
     fatorInicio = fatorAtual;
     fatorAlvo = calcFatorExpansao(alvo);
+    duracaoAnimAtual = (alvo > 1000 || popInicio > 1000) ? 1.8 : 1.5;
     if (imediato) {
       popVisual = popAlvo;
       fatorAtual = fatorAlvo;
       animT = 1.0;
-      aplicarEstadoVisual(popVisual, fatorAtual, 0);
+      aplicarEstadoVisual(popVisual, fatorAtual, 0, true);
     } else {
       animT = 0.0;
     }
     return {
       populacao: popAlvo,
       fatorAlvo,
-      capacidadeTotal: 48 + lotesExp.length,
+      capacidadeTotal: 100000,
     };
   }
 
@@ -640,11 +913,21 @@ export function criarSistemaExpansao(grupoPai, materiais) {
   function atualizar(dt, muroCaido = 0) {
     let mudou = false;
     if (animT < 1.0) {
-      animT = Math.min(1.0, animT + dt / DURACAO_ANIM);
+      animT = Math.min(1.0, animT + dt / duracaoAnimAtual);
       const u = 1.0 - Math.pow(1.0 - animT, 3);
-      popVisual = popInicio + (popAlvo - popInicio) * u;
       fatorAtual = fatorInicio + (fatorAlvo - fatorInicio) * u;
-      aplicarEstadoVisual(popVisual, fatorAtual, muroCaido);
+      if (popAlvo > 1000 || popInicio > 1000) {
+        const pF = fatorParaPop(fatorAtual);
+        popVisual = popAlvo >= popInicio ? Math.min(popAlvo, pF) : Math.max(popAlvo, pF);
+      } else {
+        popVisual = popInicio + (popAlvo - popInicio) * u;
+      }
+      const finalizado = animT >= 1.0;
+      if (finalizado) {
+        popVisual = popAlvo;
+        fatorAtual = fatorAlvo;
+      }
+      aplicarEstadoVisual(popVisual, fatorAtual, muroCaido, finalizado);
       ultimoMuroCaido = muroCaido;
       mudou = true;
     } else if (Math.abs(muroCaido - ultimoMuroCaido) > 0.002) {
@@ -654,7 +937,7 @@ export function criarSistemaExpansao(grupoPai, materiais) {
     return { mudou, fatorAtual, popVisual, animando: animT < 1.0 };
   }
 
-  aplicarEstadoVisual(0, 1.0, 0);
+  aplicarEstadoVisual(0, 1.0, 0, true);
 
   return {
     grupo,
@@ -663,12 +946,14 @@ export function criarSistemaExpansao(grupoPai, materiais) {
     getFatorAtual: () => fatorAtual,
     getFatorAlvo: () => fatorAlvo,
     getPopulacaoAlvo: () => popAlvo,
-    getCapacidadeTotal: () => 48 + lotesExp.length,
+    getCapacidadeTotal: () => 100000,
     getInfo: () => ({
       populacao: popAlvo,
       fator: fatorAtual,
       lotesExtras: lotesExp.length,
-      estradas: estradasPedra.length + estradasTerra.length,
+      lotesMacro: blocosMacro.length,
+      instanciasMacroMax: pecasMacro.length * 4 + pecasMacroTorre.length * 2 + pecasMacroAvenida.length,
+      estradas: estradasPedra.length + estradasTerra.length + avenidasMacro.length,
     }),
   };
 }

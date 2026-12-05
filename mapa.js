@@ -267,11 +267,11 @@ export function criarMapaMuralha(opcoes = {}) {
 
   // Água animada ao redor da ilha (y = -1.2) + espuma na borda costeira
   const matAguaMar = matPS1(0x1f82ad, 'ruido', { emissive: 0x0b3c58, emissiveIntensity: 0.48 });
-  const geoAgua = new THREE.PlaneGeometry(760, 760, 34, 34);
+  const geoAgua = new THREE.PlaneGeometry(2600, 2600, 40, 40);
   geoAgua.rotateX(-Math.PI / 2);
   const uvAgua = geoAgua.attributes.uv;
   for (let i = 0; i < uvAgua.count; i++) {
-    uvAgua.setXY(i, uvAgua.getX(i) * 108, uvAgua.getY(i) * 108);
+    uvAgua.setXY(i, uvAgua.getX(i) * 370, uvAgua.getY(i) * 370);
   }
   const planoAgua = new THREE.Mesh(geoAgua, matAguaMar);
   planoAgua.position.y = -1.2;
@@ -520,7 +520,7 @@ export function criarMapaMuralha(opcoes = {}) {
   });
   const solHaloOut = new THREE.Mesh(new THREE.SphereGeometry(9.6, 10, 8), solHaloOutMat);
   solGrupo.add(solCore, solHaloIn, solHaloOut);
-  solGrupo.scale.setScalar(1.65);
+  solGrupo.scale.setScalar(4.8);
   grupo.add(solGrupo);
 
   // Lua 3D: esfera/icosaedro prateado-azulado emissivo + aura suave (sem névoa!)
@@ -546,7 +546,7 @@ export function criarMapaMuralha(opcoes = {}) {
   });
   const luaAuraOut = new THREE.Mesh(new THREE.SphereGeometry(7.6, 10, 8), luaAuraOutMat);
   luaGrupo.add(luaCore, luaAuraIn, luaAuraOut);
-  luaGrupo.scale.setScalar(1.65);
+  luaGrupo.scale.setScalar(4.8);
   luaGrupo.visible = false;
   grupo.add(luaGrupo);
 
@@ -583,7 +583,7 @@ export function criarMapaMuralha(opcoes = {}) {
     for (let i = 0; i < qtd; i++) {
       const theta = sr() * Math.PI * 2;
       const phi = Math.acos(0.08 + sr() * 0.90);
-      const rad = 230 + sr() * 35;
+      const rad = 520 + sr() * 90;
       posE[i * 3] = Math.sin(phi) * Math.cos(theta) * rad;
       posE[i * 3 + 1] = Math.cos(phi) * rad;
       posE[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * rad;
@@ -596,7 +596,7 @@ export function criarMapaMuralha(opcoes = {}) {
     geoE.setAttribute('position', new THREE.BufferAttribute(posE, 3));
     geoE.setAttribute('color', new THREE.BufferAttribute(corE, 3));
     const matE = new THREE.PointsMaterial({
-      size: camada === 0 ? 1.85 : 1.35,
+      size: camada === 0 ? 4.0 : 2.8,
       sizeAttenuation: true,
       map: texEstrelaPixel,
       transparent: true,
@@ -2141,9 +2141,9 @@ export function criarMapaMuralha(opcoes = {}) {
   let fatorTerrenoAplicado = 1.0;
   function posAstro(ang, alvo) {
     return alvo.set(
-      Math.cos(ang) * 155,
-      Math.sin(ang) * 98,
-      -128 - Math.abs(Math.sin(ang)) * 28
+      Math.cos(ang) * 510,
+      Math.sin(ang) * 280,
+      -430 - Math.abs(Math.sin(ang)) * 90
     );
   }
   const PRESETS_LUZ = {
@@ -2185,7 +2185,7 @@ export function criarMapaMuralha(opcoes = {}) {
     const L = luzAtual;
     posAstro(L.angSol, solGrupo.position);
     L.posDiscoSol.copy(solGrupo.position);
-    solGrupo.visible = L.discoSol > 0.01 && solGrupo.position.y > -8;
+    solGrupo.visible = L.discoSol > 0.01 && solGrupo.position.y > -24;
     solCoreMat.opacity = L.discoSol;
     solCoreMat.color.copy(L.corDiscoSol).multiplyScalar(2.4);
     solHaloInMat.color.copy(L.corDiscoSol);
@@ -2193,7 +2193,7 @@ export function criarMapaMuralha(opcoes = {}) {
     solHaloOutMat.opacity = 0.13 * L.discoSol;
 
     posAstro(L.angLua, luaGrupo.position);
-    luaGrupo.visible = L.discoLua > 0.01 && luaGrupo.position.y > -8;
+    luaGrupo.visible = L.discoLua > 0.01 && luaGrupo.position.y > -24;
     luaCoreMat.opacity = L.discoLua;
     luaCoreMat.color.setRGB(1.4, 1.55, 1.85);
     luaAuraInMat.opacity = 0.24 * L.discoLua;
@@ -2214,7 +2214,7 @@ export function criarMapaMuralha(opcoes = {}) {
     luzLuaNoite.shadow.autoUpdate = L.lua > 0.02;
     matJanela.emissiveIntensity = L.janela;
     for (const l of luzesFogo) l.intensity = L.fogo;
-    const kFog = 1 + Math.max(0, fatorTerrenoAplicado - 1) * 0.95;
+    const kFog = 1 + Math.max(0, fatorTerrenoAplicado - 1) * 1.45;
     const alvoCena = cenaVinculada;
     if (alvoCena && grupo.visible) {
       alvoCena.background.copy(L.ceu);
@@ -2491,7 +2491,7 @@ export function criarMapaMuralha(opcoes = {}) {
   });
 
   function simularPopulacao(qtd) {
-    const alvo = Math.max(0, Math.min(1200, Math.round(Number(qtd) || 0)));
+    const alvo = Math.max(0, Math.min(100000, Math.round(Number(qtd) || 0)));
     const cresceu = alvo > populacaoSimulada;
     populacaoSimulada = alvo;
     expansao.definirPopulacao(alvo, false);
