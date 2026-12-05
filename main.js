@@ -231,6 +231,27 @@ function toastEco(msg) {
   if (el) el.textContent = msg;
 }
 
+function mostrarPopupFlutuante(texto, cor = '#66ffe0') {
+  const el = document.createElement('div');
+  el.className = 'popup-float';
+  el.textContent = texto;
+  el.style.color = cor;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1150);
+}
+
+let timerDicaControle = null;
+function agendarOcultarDica() {
+  const dica = document.getElementById('dica-controle');
+  if (!dica) return;
+  dica.classList.remove('oculta');
+  if (timerDicaControle) clearTimeout(timerDicaControle);
+  timerDicaControle = setTimeout(() => {
+    dica.classList.add('oculta');
+    timerDicaControle = null;
+  }, 6000);
+}
+
 function abrirAbaPainel(tab) {
   document.querySelectorAll('[data-ptab]').forEach((x) => x.classList.toggle('ativo', x.dataset.ptab === tab));
   const tabAv = document.getElementById('tab-avatar');
@@ -318,7 +339,7 @@ function aplicarPassoTutorial(passo, { autoAbrir = false } = {}) {
     tutorialCasaConstruida = false;
     btnTreinarEl?.classList.remove('pulsa-ouro');
     if (tutPassoEl) tutPassoEl.textContent = '1/3';
-    if (tutTextoEl) tutTextoEl.textContent = '1/3 · Prefeito chamando! Clique em "1. Ir pro meu Terreno →"';
+    if (tutTextoEl) tutTextoEl.textContent = 'Prefeito chamando! Clique em "1. Ir pro meu Terreno →"';
     if (tela === 'mapa') mapa.setBeaconTutorial(0, 3.85, 0xffd258);
     else mapa.setBeaconTutorial(null);
     if (autoAbrir) focarObjetivoTutorial(true);
@@ -327,8 +348,8 @@ function aplicarPassoTutorial(passo, { autoAbrir = false } = {}) {
     if (tutPassoEl) tutPassoEl.textContent = '2/3';
     if (tutTextoEl) {
       tutTextoEl.textContent = tutorialCasaConstruida
-        ? '2/3 · Casa pronta! Clique em "🚪 Entrar na Minha Casa →"'
-        : '2/3 · Clique em "🔨 Construir Minha Casa aqui" na vaguinha marcada!';
+        ? 'Casa pronta! Clique em "🚪 Entrar na Minha Casa →"'
+        : 'Clique em "🔨 Construir Minha Casa aqui" na vaguinha marcada!';
     }
     if (autoAbrir) focarObjetivoTutorial(true);
     else {
@@ -340,7 +361,7 @@ function aplicarPassoTutorial(passo, { autoAbrir = false } = {}) {
     }
   } else if (passo === 3) {
     if (tutPassoEl) tutPassoEl.textContent = '3/3';
-    if (tutTextoEl) tutTextoEl.textContent = '3/3 · Clique em Treinar na Escola (ou Trabalhar) pra ganhar +25 Ouro!';
+    if (tutTextoEl) tutTextoEl.textContent = 'Clique em Treinar na Escola (ou Trabalhar) pra ganhar +25 Ouro!';
     mapa.setBeaconTutorial(null);
     if (autoAbrir) focarObjetivoTutorial(true);
   }
@@ -608,7 +629,7 @@ function mostrarCardLote(lote) {
           vooAlvo = { x: res.x, y: 1.0, z: res.z, dist: 12.5, pitch: 0.48 };
           if (tutorialPasso === 2) {
             tutorialCasaConstruida = true;
-            if (tutTextoEl) tutTextoEl.textContent = '2/3 · Casa subindo! Clique em "🚪 Entrar na Minha Casa →"';
+            if (tutTextoEl) tutTextoEl.textContent = 'Casa subindo! Clique em "🚪 Entrar na Minha Casa →"';
             mapa.setBeaconTutorial(res.x, res.z, 0xffd258);
             abrirOverlayMapa(null);
             if (tutorialTimerConstrucao) clearTimeout(tutorialTimerConstrucao);
@@ -636,6 +657,96 @@ function mostrarCardLote(lote) {
     btns.appendChild(bFechar);
   }
 
+  abrirOverlayMapa('lote');
+}
+
+function executarTreinoEscola() {
+  const { xpGanho, subiu } = morador.treinar();
+  if (tela === 'quarto') {
+    if (skinEspecialObj) skinEspecialObj.dispararAcao();
+    else (morador.estado.classe === 'guerreiro' ? guerreiro : mago).dispararAcao();
+  }
+  if (subiu && morador.estado.nivel >= 10) {
+    nivelPreview = null;
+    atualizarAvatar3D();
+    sincronizarBonecoMapa();
+    toastEco('🔥 NÍVEL 10 ELITE DESBLOQUEADO!');
+    mostrarPopupFlutuante('⬆ NÍVEL 10 ELITE!', '#ffe9a8');
+  } else {
+    if (subiu) sincronizarBonecoMapa();
+    toastEco(subiu ? `⬆ Subiu para o Nível ${morador.estado.nivel}!` : `+${xpGanho} XP na Escola!`);
+    mostrarPopupFlutuante(`+${xpGanho} XP`, '#66ffe0');
+    if (subiu) {
+      setTimeout(() => mostrarPopupFlutuante(`⬆ NÍVEL ${morador.estado.nivel}!`, '#ffe9a8'), 180);
+    }
+  }
+  atualizarHudGeral();
+  concluirTutorial();
+}
+
+function executarTrabalhoFazenda() {
+  const { ganho } = morador.trabalhar();
+  toastEco(`+${ganho} Ouro guardado no cofre!`);
+  mostrarPopupFlutuante(`+${ganho} Ouro`, '#f0c456');
+  atualizarHudGeral();
+  concluirTutorial();
+}
+
+function mostrarCardEscola(hit) {
+  if (!cardLote) return;
+  const tit = document.getElementById('lote-tit');
+  const sub = document.getElementById('lote-sub');
+  const btns = document.getElementById('lote-btns');
+  const claNome = hit.faccao === 'solaris' ? 'Cidade Solaris' : 'Cidade Umbra';
+  btns.innerHTML = '';
+
+  const bTreinar = document.createElement('button');
+  bTreinar.className = 'acao';
+  const atualizarTexto = () => {
+    tit.textContent = 'ESCOLA · TREINO';
+    sub.textContent = `${claNome} · Estudo Nv.${morador.estado.nivelEstudo} (+${morador.ganhoEstudo()} XP)`;
+    bTreinar.textContent = `⚔ Treinar Agora (+${morador.ganhoEstudo()} XP)`;
+  };
+  bTreinar.addEventListener('click', () => {
+    executarTreinoEscola();
+    atualizarTexto();
+  });
+
+  const bFechar = document.createElement('button');
+  bFechar.textContent = 'Fechar';
+  bFechar.addEventListener('click', () => abrirOverlayMapa(null));
+
+  atualizarTexto();
+  btns.append(bTreinar, bFechar);
+  abrirOverlayMapa('lote');
+}
+
+function mostrarCardFazenda(hit) {
+  if (!cardLote) return;
+  const tit = document.getElementById('lote-tit');
+  const sub = document.getElementById('lote-sub');
+  const btns = document.getElementById('lote-btns');
+  const claNome = hit.faccao === 'solaris' ? 'Cidade Solaris' : 'Cidade Umbra';
+  btns.innerHTML = '';
+
+  const bTrab = document.createElement('button');
+  bTrab.className = 'ouro';
+  const atualizarTexto = () => {
+    tit.textContent = 'FAZENDA · TRABALHO';
+    sub.textContent = `${claNome} · Oficina Nv.${morador.estado.nivelOficina} (+${morador.ganhoTrabalho()} Ouro)`;
+    bTrab.textContent = `💰 Trabalhar Agora (+${morador.ganhoTrabalho()} Ouro)`;
+  };
+  bTrab.addEventListener('click', () => {
+    executarTrabalhoFazenda();
+    atualizarTexto();
+  });
+
+  const bFechar = document.createElement('button');
+  bFechar.textContent = 'Fechar';
+  bFechar.addEventListener('click', () => abrirOverlayMapa(null));
+
+  atualizarTexto();
+  btns.append(bTrab, bFechar);
   abrirOverlayMapa('lote');
 }
 
@@ -692,6 +803,7 @@ function abrirTela(novaTela) {
     }
   }
   atualizarHudGeral();
+  agendarOcultarDica();
 }
 
 function entrarComArroba(arrobaRaw) {
@@ -859,27 +971,9 @@ document.getElementById('btn-aleatorio')?.addEventListener('click', () => {
 });
 
 // Botões de Rotina (Escola, Trabalho, Evoluir Casa, PIN)
-document.getElementById('btn-treinar')?.addEventListener('click', () => {
-  const { xpGanho, subiu } = morador.treinar();
-  if (skinEspecialObj) skinEspecialObj.dispararAcao();
-  else (morador.estado.classe === 'guerreiro' ? guerreiro : mago).dispararAcao();
-  if (subiu && morador.estado.nivel >= 10) {
-    nivelPreview = null;
-    atualizarAvatar3D();
-    toastEco('🔥 NÍVEL 10 ELITE DESBLOQUEADO!');
-  } else {
-    toastEco(subiu ? `⬆ Subiu para o Nível ${morador.estado.nivel}!` : `+${xpGanho} XP na Escola!`);
-  }
-  atualizarHudGeral();
-  concluirTutorial();
-});
+document.getElementById('btn-treinar')?.addEventListener('click', executarTreinoEscola);
 
-document.getElementById('btn-trabalhar')?.addEventListener('click', () => {
-  const { ganho } = morador.trabalhar();
-  toastEco(`+${ganho} Ouro guardado no cofre!`);
-  atualizarHudGeral();
-  concluirTutorial();
-});
+document.getElementById('btn-trabalhar')?.addEventListener('click', executarTrabalhoFazenda);
 
 document.getElementById('btn-up-estudo')?.addEventListener('click', () => {
   if (morador.melhorarEstudo()) toastEco(`Estudo Nv.${morador.estado.nivelEstudo}!`);
@@ -895,7 +989,9 @@ document.getElementById('btn-up-oficina')?.addEventListener('click', () => {
 
 document.getElementById('btn-up-casa')?.addEventListener('click', () => {
   if (morador.evoluirCasa()) {
-    toastEco(`🏠 Casa evoluída para ${NOMES_CASAS[morador.estado.nivelCasa - 1]}! Volte pro Mapa pra ver!`);
+    const nomeCasa = NOMES_CASAS[morador.estado.nivelCasa - 1];
+    toastEco(`🏠 Casa evoluída para ${nomeCasa}! Volte pro Mapa pra ver!`);
+    mostrarPopupFlutuante(`🏠 ${nomeCasa.toUpperCase()}!`, '#ffe9a8');
     mapa.focarJogador(morador.estado.arroba, morador.estado.faccao, morador.estado.loteLocal, morador.estado.nivelCasa, true);
   } else {
     toastEco(morador.estado.nivelCasa >= 3 ? 'Casa já está no nível máximo!' : `Precisa de ${morador.custoCasa()} Ouro.`);
@@ -1021,11 +1117,13 @@ document.getElementById('demo-prefeito')?.addEventListener('click', () => {
 document.getElementById('demo-reiniciar-tutorial')?.addEventListener('click', reiniciarTutorial);
 
 // ============================================================
-// CONTROLES DE CÂMERA + RAYCASTER DE CLIQUE NAS VAGUINHAS/CASAS
+// CONTROLES DE CÂMERA + MULTI-TOUCH + RAYCASTER DE CLIQUE
 // ============================================================
 const raycaster = new THREE.Raycaster();
 const mouseNDC = new THREE.Vector2();
+const ponteirosAtivos = new Map();
 let arrastando = false, paneando = false, downX = 0, downY = 0, lastX = 0, lastY = 0;
+let pincaDistAnt = null, pincaAngAnt = null, pincaCentroAnt = null, touchTeveMulti = false;
 
 function projetarNoPlanoCamera(mx, mz) {
   const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
@@ -1035,9 +1133,68 @@ function projetarNoPlanoCamera(mx, mz) {
   };
 }
 
+function dadosPinca() {
+  const [p1, p2] = [...ponteirosAtivos.values()];
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  return {
+    dist: Math.hypot(dx, dy),
+    ang: Math.atan2(dy, dx),
+    cx: (p1.x + p2.x) * 0.5,
+    cy: (p1.y + p2.y) * 0.5,
+  };
+}
+
+function tratarCliqueMapa(clientX, clientY) {
+  if (tela !== 'mapa' || modalEntrada?.classList.contains('aberto')) return;
+  const rect = canvas.getBoundingClientRect();
+  mouseNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  mouseNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouseNDC, camera);
+  const hit = mapa.selecionarPorRay(raycaster);
+  if (!hit) return;
+  if (hit.tipoClick === 'prefeito') {
+    abrirDialogoPrefeito('saudacao');
+  } else if (hit.tipoClick === 'lote') {
+    setSeguirBoneco(false);
+    vooAlvo = { x: hit.lote.x, y: 1.0, z: hit.lote.z, dist: 14.5, pitch: 0.44 };
+    mostrarCardLote(hit.lote);
+  } else if (hit.tipoClick === 'escola') {
+    setSeguirBoneco(false);
+    vooAlvo = { x: hit.x, y: 1.4, z: hit.z, dist: 14.5, pitch: 0.44 };
+    mostrarCardEscola(hit);
+  } else if (hit.tipoClick === 'fazenda') {
+    setSeguirBoneco(false);
+    vooAlvo = { x: hit.x, y: 1.2, z: hit.z, dist: 15.5, pitch: 0.44 };
+    mostrarCardFazenda(hit);
+  } else if (hit.tipoClick === 'meu_boneco') {
+    setSeguirBoneco(true);
+  }
+}
+
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') {
+    ponteirosAtivos.set(e.pointerId, { x: e.clientX, y: e.clientY, downX: e.clientX, downY: e.clientY });
+    canvas.setPointerCapture(e.pointerId);
+    vooAlvo = null;
+    if (ponteirosAtivos.size === 1) {
+      touchTeveMulti = false;
+      pincaDistAnt = null;
+      pincaAngAnt = null;
+      pincaCentroAnt = null;
+    } else if (ponteirosAtivos.size >= 2) {
+      touchTeveMulti = true;
+      seguirZoomAlvo = null;
+      const g = dadosPinca();
+      pincaDistAnt = g.dist;
+      pincaAngAnt = g.ang;
+      pincaCentroAnt = { x: g.cx, y: g.cy };
+    }
+    return;
+  }
+
   arrastando = true;
   paneando = tela === 'mapa' && (e.button === 2 || e.button === 1 || e.shiftKey);
   downX = lastX = e.clientX;
@@ -1048,6 +1205,45 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') {
+    const p = ponteirosAtivos.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+
+    if (tela === 'mapa') {
+      if (ponteirosAtivos.size === 1 && !touchTeveMulti) {
+        if (seguindoBoneco) setSeguirBoneco(false);
+        vooAlvo = null;
+        const escala = camDist * 0.0018;
+        const dir = projetarNoPlanoCamera(-dx * escala, -dy * escala);
+        camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + dir.x, -42, 42);
+        camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + dir.z, -36, 36);
+      } else if (ponteirosAtivos.size >= 2) {
+        const g = dadosPinca();
+        if (pincaDistAnt != null && g.dist > 1) {
+          camDist = THREE.MathUtils.clamp(camDist * (pincaDistAnt / g.dist), 3.5, 58.0);
+          let dAng = g.ang - pincaAngAnt;
+          while (dAng > Math.PI) dAng -= Math.PI * 2;
+          while (dAng < -Math.PI) dAng += Math.PI * 2;
+          const dCx = g.cx - pincaCentroAnt.x;
+          const dCy = g.cy - pincaCentroAnt.y;
+          camYaw -= dAng + dCx * 0.003;
+          camPitch = THREE.MathUtils.clamp(camPitch + dCy * 0.004, 0.08, 1.28);
+        }
+        pincaDistAnt = g.dist;
+        pincaAngAnt = g.ang;
+        pincaCentroAnt = { x: g.cx, y: g.cy };
+      }
+    } else {
+      camYaw -= dx * 0.008;
+      camPitch = Math.max(-0.14, Math.min(0.66, camPitch + dy * 0.006));
+    }
+    return;
+  }
+
   if (!arrastando) return;
   const dx = e.clientX - lastX, dy = e.clientY - lastY;
   lastX = e.clientX; lastY = e.clientY;
@@ -1065,29 +1261,42 @@ canvas.addEventListener('pointermove', (e) => {
   if (Math.abs(dy) > 0) seguirZoomAlvo = null;
 });
 
+function finalizarToque(e, dispararClique) {
+  const p = ponteirosAtivos.get(e.pointerId);
+  ponteirosAtivos.delete(e.pointerId);
+  pincaDistAnt = null;
+  pincaAngAnt = null;
+  pincaCentroAnt = null;
+  if (dispararClique && ponteirosAtivos.size === 0 && !touchTeveMulti && p) {
+    const moveDist = Math.hypot(e.clientX - p.downX, e.clientY - p.downY);
+    if (moveDist < 10) tratarCliqueMapa(e.clientX, e.clientY);
+  }
+  if (ponteirosAtivos.size === 0) touchTeveMulti = false;
+}
+
 canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'touch') {
+    finalizarToque(e, true);
+    return;
+  }
   if (!arrastando) return;
   const eraPan = paneando;
   arrastando = false;
   paneando = false;
   const moveDist = Math.hypot(e.clientX - downX, e.clientY - downY);
   // Se foi clique limpo com botão esquerdo (sem arrastar nem panear) no Mapa, dispara Raycaster!
-  if (!eraPan && e.button === 0 && moveDist < 7 && tela === 'mapa' && !modalEntrada?.classList.contains('aberto')) {
-    const rect = canvas.getBoundingClientRect();
-    mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(mouseNDC, camera);
-    const hit = mapa.selecionarPorRay(raycaster);
-    if (hit && hit.tipoClick === 'prefeito') {
-      abrirDialogoPrefeito('saudacao');
-    } else if (hit && hit.tipoClick === 'lote') {
-      setSeguirBoneco(false);
-      vooAlvo = { x: hit.lote.x, y: 1.0, z: hit.lote.z, dist: 14.5, pitch: 0.44 };
-      mostrarCardLote(hit.lote);
-    }
+  if (!eraPan && e.button === 0 && moveDist < 7) {
+    tratarCliqueMapa(e.clientX, e.clientY);
   }
 });
-canvas.addEventListener('pointercancel', () => { arrastando = false; paneando = false; });
+canvas.addEventListener('pointercancel', (e) => {
+  if (e.pointerType === 'touch') {
+    finalizarToque(e, false);
+    return;
+  }
+  arrastando = false;
+  paneando = false;
+});
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
@@ -1126,6 +1335,7 @@ atualizarAvatar3D();
 sincronizarBotoesAvatar();
 sincronizarBotoesDemoFase();
 atualizarHudGeral();
+agendarOcultarDica();
 
 const arrobaUrl = new URLSearchParams(location.search).get('arroba')?.trim();
 if (arrobaUrl) {

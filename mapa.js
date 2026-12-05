@@ -414,6 +414,15 @@ export function criarMapaMuralha() {
     luz.position.set(cx, 2.0, cz + 1.4);
     grupo.add(luz);
     luzesFogo.push(luz);
+
+    const hitEsc = new THREE.Mesh(
+      new THREE.BoxGeometry(5.2, 4.4, 4.4),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitEsc.position.set(0, 2.0, -1.6);
+    hitEsc.userData = { tipoClick: 'escola', faccao: isSol ? 'solaris' : 'umbra', x: cx, z: cz - 1.6 };
+    esc.add(hitEsc);
+    alvosClick.push(hitEsc);
   }
 
   criarEscolaETreino(-10.5, 0, true);
@@ -775,6 +784,15 @@ export function criarMapaMuralha() {
     pasMoinho.push(eixo);
 
     registrarMarcador(lado < 0 ? 'faz_sol' : 'faz_umb', 'FAZENDA', new THREE.Vector3(fx, 3.8, fz), 'fazenda');
+
+    const hitFaz = new THREE.Mesh(
+      new THREE.BoxGeometry(7.0, 3.6, 6.0),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitFaz.position.set(0, 1.5, 0);
+    hitFaz.userData = { tipoClick: 'fazenda', faccao: lado < 0 ? 'solaris' : 'umbra', x: fx, z: fz };
+    fzG.add(hitFaz);
+    alvosClick.push(hitFaz);
   }
 
   criarFazenda(-31.0, 0.6, -1);
@@ -940,6 +958,10 @@ export function criarMapaMuralha() {
     let posAnterior = null;
     let rotAnterior = 0;
     if (bonecoJogador) {
+      if (bonecoJogador.hitbox) {
+        const idxHit = alvosClick.indexOf(bonecoJogador.hitbox);
+        if (idxHit >= 0) alvosClick.splice(idxHit, 1);
+      }
       const mesmoDono = bonecoJogador.estadoSnapshot.arroba === snap.arroba
         && bonecoJogador.estadoSnapshot.faccao === snap.faccao;
       if (mesmoDono) {
@@ -982,8 +1004,18 @@ export function criarMapaMuralha() {
     }
     grupo.add(pers.root);
 
+    const hitBoneco = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 2.4, 1.6),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitBoneco.position.set(0, 1.2, 0);
+    hitBoneco.userData = { tipoClick: 'meu_boneco' };
+    pers.root.add(hitBoneco);
+    alvosClick.push(hitBoneco);
+
     bonecoJogador = {
       pers,
+      hitbox: hitBoneco,
       estadoSnapshot: snap,
       acaoCd: 0.9,
       alvoGuerraZ: -1.0,
