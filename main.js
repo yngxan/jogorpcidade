@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { criarPipelinePS1 } from './ps1.js';
 import { criarPersonagem } from './personagens.js';
-import { criarQuartoDarkFantasy } from './quarto.js';
+import { criarQuartoDarkFantasy, criarEscritorioPrefeito } from './quarto.js';
 import { criarMapaMuralha } from './mapa.js';
 import { criarSkin, criarPet } from './skins3d.js';
 import { TRABALHOS, NOMES_CASAS, criarMoradorEstado, desenharCarteiraCanvas } from './economia.js';
@@ -38,6 +38,10 @@ cena.add(grupoQuarto);
 
 const quarto = criarQuartoDarkFantasy();
 grupoQuarto.add(quarto.grupo);
+
+const escritorioPrefeito = criarEscritorioPrefeito();
+escritorioPrefeito.grupo.visible = false;
+grupoQuarto.add(escritorioPrefeito.grupo);
 
 const guerreiro = criarPersonagem('guerreiro');
 const mago = criarPersonagem('mago');
@@ -526,6 +530,10 @@ function atualizarAvatar3D() {
   }
 
   quarto.setFaccao(e.faccao);
+
+  const ehPrefeito = skinAtiva === 'prefeito';
+  escritorioPrefeito.grupo.visible = ehPrefeito;
+  quarto.grupo.visible = !ehPrefeito;
 
   const usaSkinEspecial = skinAtiva && skinAtiva !== 'normal';
 
@@ -1504,12 +1512,14 @@ function loop(agora) {
     if (teclas.has('KeyA') || teclas.has('ArrowLeft')) mx -= 1;
     if (teclas.has('KeyD') || teclas.has('ArrowRight')) mx += 1;
 
+    const limitesAtuais = escritorioPrefeito.grupo.visible ? escritorioPrefeito.limites : quarto.limites;
+
     if (mx !== 0 || mz !== 0) {
       const len = Math.hypot(mx, mz);
       const dir = projetarNoPlanoCamera(mx / len, mz / len);
       const vel = 1.65;
-      ativoObj.root.position.x = THREE.MathUtils.clamp(ativoObj.root.position.x + dir.x * vel * dt, quarto.limites.minX, quarto.limites.maxX);
-      ativoObj.root.position.z = THREE.MathUtils.clamp(ativoObj.root.position.z + dir.z * vel * dt, quarto.limites.minZ, quarto.limites.maxZ);
+      ativoObj.root.position.x = THREE.MathUtils.clamp(ativoObj.root.position.x + dir.x * vel * dt, limitesAtuais.minX, limitesAtuais.maxX);
+      ativoObj.root.position.z = THREE.MathUtils.clamp(ativoObj.root.position.z + dir.z * vel * dt, limitesAtuais.minZ, limitesAtuais.maxZ);
       ativoObj.root.rotation.y = Math.atan2(dir.x, dir.z);
       andando = true;
     }
@@ -1523,7 +1533,8 @@ function loop(agora) {
 
     camAlvo.lerp(new THREE.Vector3(ativoObj.root.position.x + offsetX, 1.08, ativoObj.root.position.z), 0.12);
     ativoObj.atualizar(dt, andando);
-    quarto.atualizar(t);
+    if (escritorioPrefeito.grupo.visible) escritorioPrefeito.atualizar(t);
+    else quarto.atualizar(t);
   }
 
   camera.position.set(
