@@ -925,6 +925,17 @@ export function criarMapaMuralha(opcoes = {}) {
   marcadorBonecoJogador.ativo = false;
   let bonecoJogador = null; // { pers, estadoSnapshot, acaoCd, alvoGuerraZ }
   let cenaVinculada = null;
+  let aoConcluirFaseCb = null;
+
+  function setAoConcluirFase(fn) {
+    aoConcluirFaseCb = typeof fn === 'function' ? fn : null;
+  }
+
+  function getProgressoFase() {
+    const restanteS = Math.max(0, Math.ceil(DURACAO_FASE_S - estado.faseTimer));
+    const pct = Math.min(100, Math.max(0, Math.round((estado.faseTimer / DURACAO_FASE_S) * 100)));
+    return { fase: estado.faseRotina, restanteS, pct };
+  }
 
   // Estado
   const estado = {
@@ -1561,8 +1572,10 @@ export function criarMapaMuralha(opcoes = {}) {
     } else {
       estado.faseTimer += dt;
       if (estado.faseTimer >= DURACAO_FASE_S) {
-        const prox = FASES_ROTINA[(FASES_ROTINA.indexOf(estado.faseRotina) + 1) % FASES_ROTINA.length];
+        const faseConcluida = estado.faseRotina;
+        const prox = FASES_ROTINA[(FASES_ROTINA.indexOf(faseConcluida) + 1) % FASES_ROTINA.length];
         setFaseRotina(prox, cenaVinculada);
+        if (aoConcluirFaseCb) aoConcluirFaseCb(faseConcluida, prox);
       }
 
       for (const u of unidades) {
@@ -1602,6 +1615,8 @@ export function criarMapaMuralha(opcoes = {}) {
     setImposto,
     setPeriodo,
     setFaseRotina,
+    setAoConcluirFase,
+    getProgressoFase,
     getLuz,
     getFogos,
     sincronizarBonecoJogador,

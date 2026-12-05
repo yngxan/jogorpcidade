@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Reinos da Muralha · Mundo 3D PS1</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -13,7 +13,7 @@
       user-select: none; -webkit-user-select: none;
     }
     #cena {
-      display: block; width: 100vw; height: 100vh;
+      display: block; width: 100vw; height: 100vh; height: 100dvh;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
       touch-action: none;
@@ -278,6 +278,8 @@
       padding: 9px; z-index: 15; font-size: 11px;
     }
     #painel-lateral.aberto { display: block; }
+    .painel-aba { display: none; }
+    .painel-aba.aba-ativa { display: block; }
     .p-tabs { display: flex; gap: 4px; margin-bottom: 9px; }
     .p-tabs button { flex: 1; font-size: 10px; padding: 6px 3px; }
     .c-sec { margin-bottom: 9px; border-bottom: 1px solid #352e4a; padding-bottom: 7px; }
@@ -303,7 +305,22 @@
     }
     .xp-bar { width: 100%; height: 8px; background: #0c0914; border: 1px solid #564a70; margin-top: 4px; }
     .xp-fill { height: 100%; background: #55ffe0; width: 0%; transition: width 0.2s; }
+    .en-bar { width: 100%; height: 6px; background: #0c0914; border: 1px solid #564a70; margin-top: 3px; }
+    .en-fill { height: 100%; background: #ffd24d; width: 100%; transition: width 0.2s; }
+    .rotina-hint { font-size: 9.5px; color: #b8b0cc; line-height: 1.35; margin-bottom: 5px; }
+    .foco-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+    .foco-grid button { flex: 1 0 auto; font-size: 9.5px; padding: 4px 5px; text-align: center; }
     .full-btn { width: 100%; margin-top: 4px; text-align: center; }
+    .full-btn:disabled { opacity: 0.68; cursor: not-allowed; }
+    #pilula-rotina {
+      position: fixed; top: 62px; left: 12px; z-index: 14;
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(14, 11, 24, 0.90); border: 2px solid #8c7852;
+      box-shadow: 0 3px 0 #07050c; padding: 4px 8px; font-size: 10px;
+      color: #fff2c4; cursor: pointer;
+    }
+    #pilula-rotina .pil-en { color: #ffd24d; font-weight: bold; }
+    #pilula-rotina.oculta { display: none; }
     .trab-lista { display: flex; flex-direction: column; gap: 4px; }
     .trab-btn {
       width: 100%; display: flex; justify-content: space-between; align-items: center;
@@ -472,7 +489,86 @@
     #inp-chat:focus { border-color: #66ffe0; }
     .chat-form button { font-size: 10px; padding: 4px 8px; flex-shrink: 0; }
 
+    :focus-visible {
+      outline: 2px solid #66ffe0;
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+
+    #btn-olho-limpo {
+      position: fixed;
+      top: 56px;
+      right: 12px;
+      z-index: 29;
+      padding: 5px 8px;
+      font-size: 13px;
+      line-height: 1;
+      border-radius: 8px;
+      background: rgba(12, 10, 18, 0.55);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      border: 1px solid rgba(232, 201, 126, 0.38);
+      color: #f0eadc;
+    }
+    body.hud-limpo #btn-olho-limpo {
+      top: 10px;
+      right: 10px;
+      opacity: 0.45;
+    }
+    body.hud-limpo #btn-olho-limpo:hover,
+    body.hud-limpo #btn-olho-limpo:active {
+      opacity: 0.92;
+    }
+    body.na-quarto #btn-olho-limpo,
+    body.na-dungeon #btn-olho-limpo,
+    body.modo-reels #btn-olho-limpo {
+      display: none !important;
+    }
+    body.hud-limpo .hud-topo,
+    body.hud-limpo .hud-baixo,
+    body.hud-limpo #chat-wrap,
+    body.hud-limpo #pilula-rotina,
+    body.hud-limpo #banner-tutorial,
+    body.hud-limpo #card-lote,
+    body.hud-limpo #dialogo-prefeito,
+    body.hud-limpo #gaveta-demo,
+    body.hud-limpo #painel-missoes,
+    body.hud-limpo #painel-lateral {
+      display: none !important;
+    }
+
     @media (max-width: 720px) {
+      #cena { height: 100dvh; }
+      .placar-guerra,
+      .topo-dir,
+      .barra,
+      #painel-lateral,
+      #card-lote,
+      #dialogo-prefeito,
+      #gaveta-demo,
+      #painel-missoes,
+      #banner-tutorial,
+      #pilula-rotina,
+      .chat-toggle,
+      #box-chat,
+      #btn-olho-limpo {
+        background: rgba(12, 10, 18, 0.45);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        border: 1px solid rgba(232, 201, 126, 0.34);
+      }
+      .chat-head,
+      .chat-form {
+        background: rgba(12, 10, 18, 0.32);
+      }
+
       .hud-topo {
         top: 6px; left: 6px; right: 6px;
         flex-wrap: nowrap; align-items: center; gap: 4px;
@@ -492,7 +588,11 @@
       .topo-dir button,
       .topo-dir .link-site { padding: 4px 6px; font-size: 10px; }
 
-      .hud-baixo { bottom: 6px; left: 6px; right: 6px; gap: 0; }
+      #btn-olho-limpo { top: 46px; right: 6px; padding: 5px 8px; min-height: 32px; }
+      body.tutorial-ativo #btn-olho-limpo { top: 88px; }
+      body.hud-limpo #btn-olho-limpo { top: 8px; right: 8px; }
+
+      .hud-baixo { bottom: calc(6px + env(safe-area-inset-bottom)); left: 6px; right: 6px; gap: 0; }
       #dica-controle { display: none !important; }
       .barra {
         width: 100%; flex-wrap: nowrap; overflow-x: auto;
@@ -501,8 +601,8 @@
       }
       .barra::-webkit-scrollbar { display: none; }
       .barra button {
-        flex: 1 0 auto; font-size: 9px; padding: 5px 5px;
-        min-height: 32px; white-space: nowrap;
+        flex: 1 0 auto; font-size: 9px; padding: 5px 7px;
+        min-height: 40px; white-space: nowrap;
       }
 
       #banner-tutorial {
@@ -512,11 +612,15 @@
       .tut-texto { font-size: 10px; line-height: 1.25; flex: 1; min-width: 0; }
       .tut-pular { font-size: 9px; padding: 4px 6px; }
 
-      #chat-wrap { bottom: 50px; left: 6px; right: auto; z-index: 15; }
-      body.na-dungeon #chat-wrap { bottom: 62px; }
+      #chat-wrap { bottom: calc(56px + env(safe-area-inset-bottom)); left: 6px; right: auto; z-index: 15; }
+      #pilula-rotina { top: 44px; left: 6px; padding: 3px 6px; font-size: 9px; gap: 4px; }
+      body.tutorial-ativo #pilula-rotina { display: none; }
+      body.na-dungeon #chat-wrap { display: none !important; }
+      body.na-quarto .hud-topo,
+      body.na-quarto #chat-wrap { display: none !important; }
       #btn-toggle-chat { padding: 4px 7px; font-size: 10px; }
       #box-chat.aberto {
-        position: fixed; left: 6px; right: 6px; bottom: 50px; z-index: 23;
+        position: fixed; left: 6px; right: 6px; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 23;
         width: auto; max-width: none; max-height: 36vh;
       }
       .chat-lista { max-height: 20vh; min-height: 64px; }
@@ -525,7 +629,7 @@
       #dialogo-prefeito,
       #gaveta-demo,
       #painel-missoes {
-        bottom: 50px; left: 6px; right: 6px; transform: none;
+        bottom: calc(56px + env(safe-area-inset-bottom)); left: 6px; right: 6px; transform: none;
         width: auto; min-width: 0; max-width: none;
         padding: 8px 10px; max-height: 44vh; overflow-y: auto;
       }
@@ -534,9 +638,80 @@
       #painel-missoes { z-index: 26; }
 
       #painel-lateral {
-        top: auto; bottom: 50px; left: 6px; right: 6px;
-        width: auto; max-height: 35vh; z-index: 19;
+        top: auto;
+        bottom: calc(52px + env(safe-area-inset-bottom));
+        left: 6px;
+        right: 6px;
+        width: auto;
+        max-height: 148px;
+        overflow: hidden;
+        border-radius: 10px;
+        padding: 6px 8px;
+        z-index: 19;
       }
+      #painel-lateral .p-tabs { margin-bottom: 5px; }
+      #painel-lateral .p-tabs button { min-height: 28px; padding: 3px 6px; font-size: 10px; }
+      .painel-aba.aba-ativa {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        gap: 8px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+      }
+      .painel-aba.aba-ativa::-webkit-scrollbar { display: none; }
+      #painel-lateral .c-sec,
+      #painel-lateral .stat-box {
+        flex: 0 0 auto;
+        min-width: 70vw;
+        max-width: 84vw;
+        max-height: 102px;
+        overflow-y: auto;
+        scroll-snap-align: start;
+        margin-bottom: 0;
+        padding: 6px 8px;
+        border: 1px solid rgba(232, 201, 126, 0.25);
+        border-radius: 8px;
+        background: rgba(16, 12, 26, 0.45);
+      }
+      #painel-lateral .c-sec:last-child { border-bottom: 1px solid rgba(232, 201, 126, 0.25); }
+      #painel-lateral .c-lbl { margin-bottom: 4px; font-size: 9.5px; }
+      #painel-lateral .rotina-hint { display: none; }
+      #painel-lateral .swatches,
+      #painel-lateral .c-grid,
+      #painel-lateral .foco-grid,
+      #painel-lateral .trab-lista {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 6px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        scroll-behavior: smooth;
+        padding-bottom: 2px;
+      }
+      #painel-lateral .swatches::-webkit-scrollbar,
+      #painel-lateral .c-grid::-webkit-scrollbar,
+      #painel-lateral .foco-grid::-webkit-scrollbar,
+      #painel-lateral .trab-lista::-webkit-scrollbar { display: none; }
+      #painel-lateral .c-grid button,
+      #painel-lateral .foco-grid button,
+      #painel-lateral .trab-btn {
+        flex: 0 0 auto;
+        width: auto;
+        white-space: nowrap;
+        min-height: 34px;
+        padding: 4px 9px;
+      }
+      #painel-lateral .full-btn {
+        padding: 5px 7px;
+        font-size: 9.5px;
+        margin-top: 4px;
+      }
+      .sw { width: 34px; height: 34px; flex: 0 0 auto; }
 
       .rotulo-3d { font-size: 9px; padding: 1px 4px; border-width: 1px; }
       .rotulo-3d.vaga { font-size: 8px; }
@@ -556,20 +731,19 @@
       .topo-dir .hud-online { padding: 4px 5px; font-size: 9px; letter-spacing: 0; }
       .hud-online .hud-online-label { display: none; }
 
-      .hud-baixo { bottom: 5px; left: 5px; right: 5px; }
+      .hud-baixo { bottom: calc(5px + env(safe-area-inset-bottom)); left: 5px; right: 5px; }
       .barra { padding: 3px; gap: 3px; justify-content: flex-start; }
       .barra button {
         flex: 1 0 auto; font-size: 9px; letter-spacing: 0;
-        padding: 5px 5px; min-height: 31px; text-transform: none;
+        padding: 5px 6px; min-height: 40px; text-transform: none;
       }
       .btn-badge { min-width: 14px; height: 14px; font-size: 8.5px; padding: 0 3px; }
-      #chat-wrap { bottom: 48px; left: 5px; }
+      #chat-wrap { bottom: calc(54px + env(safe-area-inset-bottom)); left: 5px; }
       #box-chat.aberto,
       #card-lote,
       #dialogo-prefeito,
       #gaveta-demo,
-      #painel-missoes,
-      #painel-lateral { bottom: 48px; left: 5px; right: 5px; }
+      #painel-missoes { bottom: calc(54px + env(safe-area-inset-bottom)); left: 5px; right: 5px; }
     }
 
     /* HUD da Dungeon (Combate vs Lich Rei da Fenda) */
@@ -578,17 +752,38 @@
 
     #dungeon-hud-topo {
       display: none; position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
-      width: 520px; max-width: calc(100vw - 16px); z-index: 20;
+      width: 540px; max-width: calc(100vw - 16px); z-index: 35;
       background: rgba(12, 8, 22, 0.92); border: 2px solid #9a5cff;
       box-shadow: 0 4px 0 #06040a; padding: 8px 12px;
     }
+    #btn-voltar-dungeon {
+      position: relative; z-index: 40; pointer-events: auto;
+      min-height: 36px; touch-action: manipulation;
+    }
     #dungeon-hud-topo.aberto { display: block; }
     .dung-topo-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px;
     }
+    .dung-topo-acoes { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .dung-timer {
+      font-size: 11px; font-weight: bold; color: #ffe9a8;
+      background: #1a112a; border: 1px solid #6a449c; padding: 3px 7px; white-space: nowrap;
+    }
+    .dung-timer.critico { color: #ff6b7a; border-color: #ff4458; }
     .dung-boss-nome {
       font-size: 13px; font-weight: bold; color: #ffe9a8; letter-spacing: 0.6px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dung-andares {
+      display: flex; gap: 6px; margin-bottom: 6px;
+    }
+    .dung-andar-btn {
+      flex: 1 1 0; padding: 4px 8px; font-size: 10px; font-weight: bold;
+      background: #171026; color: #b8a8d8; border: 1px solid #593a84;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dung-andar-btn.ativo {
+      background: #3b1c5e; color: #ffe9a8; border-color: #f0c456;
     }
     .dung-hp-wrap {
       position: relative; width: 100%; height: 18px;
@@ -602,6 +797,22 @@
     .dung-hp-txt {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
       font-size: 10px; font-weight: bold; color: #fff6e8; text-shadow: 0 1px 0 #000;
+    }
+    .dung-player-row {
+      display: flex; align-items: center; gap: 6px; margin-top: 5px;
+    }
+    .dung-player-hp-wrap {
+      flex: 1 1 auto; height: 15px; border-color: #3a8a64;
+    }
+    .dung-player-hp-fill {
+      background: linear-gradient(90deg, #1d7a4a, #3ad084);
+    }
+    .dung-status-badge {
+      font-size: 9px; font-weight: bold; padding: 2px 6px; white-space: nowrap;
+      border: 1px solid #f0c456; background: rgba(240, 196, 86, 0.18); color: #ffe9a8;
+    }
+    .dung-status-badge.lento {
+      border-color: #b46cff; background: rgba(180, 108, 255, 0.2); color: #e8c8ff;
     }
 
     #dungeon-vitoria {
@@ -642,14 +853,42 @@
     }
     .dano-float.crit { font-size: 20px; color: #ff8a48; }
     .dano-float.boss { font-size: 15px; color: #d898ff; }
+    .dano-float.player { font-size: 16px; color: #ff5566; }
+    .dano-float.escudo { font-size: 14px; color: #ffe9a8; }
+    .dano-float.aviso { font-size: 14px; color: #e8b8ff; }
 
     @media (max-width: 720px) {
-      #dungeon-hud-topo { top: 6px; padding: 6px 8px; }
+      #dungeon-hud-topo,
+      #dungeon-vitoria {
+        background: rgba(12, 10, 18, 0.45);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        border: 1px solid rgba(232, 201, 126, 0.34);
+      }
+      #dungeon-hud-topo { top: 6px; padding: 6px 8px; z-index: 35; }
       .dung-boss-nome { font-size: 11px; }
-      #btn-voltar-dungeon { font-size: 9px; padding: 4px 6px; }
-      #barra-dungeon { padding: 4px; gap: 4px; }
-      .skill-btn { min-width: 0; flex: 1 1 0; padding: 6px 3px; }
-      .skill-btn .skill-nom { font-size: 9px; }
+      .dung-timer { font-size: 10px; padding: 2px 5px; }
+      .dung-andar-btn { font-size: 9px; padding: 4px 4px; }
+      #btn-voltar-dungeon {
+        position: relative; z-index: 40; pointer-events: auto;
+        min-height: 36px; touch-action: manipulation;
+        font-size: 10px; padding: 6px 10px;
+      }
+      #barra-dungeon {
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        min-height: 44px;
+        padding: 4px;
+        gap: 4px;
+      }
+      .skill-btn {
+        min-width: 0;
+        flex: 1 1 0;
+        min-height: 44px;
+        padding: 5px 4px;
+        white-space: nowrap;
+      }
+      .skill-btn .skill-nom { font-size: 9px; white-space: nowrap; }
       .skill-btn .skill-sub { font-size: 8px; }
     }
 
@@ -680,6 +919,7 @@
     body.modo-reels #dialogo-prefeito,
     body.modo-reels #painel-missoes,
     body.modo-reels #painel-lateral,
+    body.modo-reels #pilula-rotina,
     body.modo-reels #dungeon-hud-topo,
     body.modo-reels #dungeon-vitoria,
     body.modo-reels #toast-eco {
@@ -707,6 +947,7 @@
   <canvas id="cena"></canvas>
   <div id="rotulos-3d"></div>
   <button type="button" id="btn-sair-reels" title="Sair do Modo Reels (ESC)">✕ Sair 9:16</button>
+  <button type="button" id="btn-olho-limpo" title="Ocultar HUD e rótulos secundários" aria-label="Alternar HUD limpa" aria-pressed="false">👁</button>
 
   <!-- Placar da Guerra & Navegação Limpa -->
   <div class="hud-topo">
@@ -729,6 +970,12 @@
       <button id="btn-som" title="Som (Ligar/Desligar)" aria-label="Som">🔊</button>
     </div>
   </div>
+
+  <!-- Mini-indicador discreto da Rotina e Energia no Mapa -->
+  <button type="button" id="pilula-rotina" title="Abrir Rotina do Morador">
+    <span id="pil-fase">☀ Manhã · 18s</span>
+    <span class="pil-en" id="pil-energia">⚡ 10/10</span>
+  </button>
 
   <!-- Banner Compacto do Tutorial Guiado -->
   <div id="banner-tutorial">
@@ -768,7 +1015,7 @@
     </div>
 
     <!-- ABA 1: AVATAR GRÁTIS -->
-    <div id="tab-avatar">
+    <div id="tab-avatar" class="painel-aba aba-ativa">
       <div class="c-sec">
         <div class="c-lbl">
           <span>Classe</span>
@@ -843,12 +1090,29 @@
     </div>
 
     <!-- ABA 2: ROTINA (ESCOLA + TRABALHO + EVOLUIR CASA) -->
-    <div id="tab-rotina" style="display:none;">
+    <div id="tab-rotina" class="painel-aba">
       <div class="stat-box">
         <div><b id="eco-arroba" style="color:#ffe9a8;">@yngxan</b> · <span id="eco-cla" style="color:#66ffe0;">SOLARIS</span></div>
         <div>NÍVEL: <b id="eco-nivel" style="color:#66ffe0;">NV. 1</b> <span id="eco-xp-txt" style="color:#a89ec0;">(0/40 XP)</span></div>
         <div class="xp-bar"><div class="xp-fill" id="eco-xp-fill"></div></div>
+        <div style="margin-top:4px; display:flex; justify-content:space-between; align-items:center;">
+          <span>ENERGIA: <b id="eco-energia" style="color:#ffd866;">⚡ 10/10</b></span>
+          <span id="eco-bonus-nv" style="color:#a89ec0; font-size:9px;"></span>
+        </div>
+        <div class="en-bar"><div class="en-fill" id="eco-en-fill"></div></div>
         <div style="margin-top:4px;">OURO: <b id="eco-ouro" style="color:#e8c97e;">45</b> · CASA: <b id="eco-casa-nome">Cabana</b></div>
+      </div>
+
+      <div class="c-sec">
+        <div class="c-lbl"><span>Foco Automático</span><span id="eco-foco-badge" style="color:#66ffe0;">Auto</span></div>
+        <div class="rotina-hint">Seu boneco estuda de Manhã, trabalha à Tarde e descansa à Noite automaticamente.</div>
+        <div class="foco-grid" id="grid-foco">
+          <button type="button" data-foco="auto" class="ativo">🤖 Auto</button>
+          <button type="button" data-foco="ouro">💰 Ouro</button>
+          <button type="button" data-foco="xp">📚 XP</button>
+          <button type="button" data-foco="dungeon">⚔ Força</button>
+          <button type="button" data-foco="obra">🔨 Obra</button>
+        </div>
       </div>
 
       <div class="c-sec">
@@ -873,7 +1137,7 @@
     </div>
 
     <!-- ABA 3: LOJA (SKINS ESPECIAIS + CAPAS + AURAS + 6 PETS) -->
-    <div id="tab-loja" style="display:none;">
+    <div id="tab-loja" class="painel-aba">
       <div class="c-sec">
         <div class="c-lbl"><span>Skins Especiais 3D</span><span class="tag-pix">PROVAR · PIX</span></div>
         <div class="c-grid" data-grupo="skin">
@@ -986,17 +1250,32 @@
   <!-- HUD de Combate da Dungeon -->
   <div id="dungeon-hud-topo">
     <div class="dung-topo-row">
-      <span class="dung-boss-nome">👑 LICH REI DA FENDA</span>
-      <button id="btn-voltar-dungeon" class="ouro">← Voltar ao Mapa</button>
+      <span class="dung-boss-nome" id="dung-boss-nome">👑 LICH REI DA FENDA</span>
+      <div class="dung-topo-acoes">
+        <span class="dung-timer" id="dung-timer">⏱ 90s</span>
+        <button id="btn-voltar-dungeon" class="ouro">← Mapa</button>
+      </div>
+    </div>
+    <div class="dung-andares" id="dung-andares">
+      <button type="button" class="dung-andar-btn ativo" data-andar="1"><span class="lbl-desk">👑 Andar 1 · Lich (2200 HP)</span><span class="lbl-mob">👑 Lich · 2200</span></button>
+      <button type="button" class="dung-andar-btn" data-andar="2"><span class="lbl-desk">🕷 Andar 2 · Aranha (4800 HP)</span><span class="lbl-mob">🕷 Aranha · 4800</span></button>
     </div>
     <div class="dung-hp-wrap">
       <div class="dung-hp-fill" id="dung-hp-fill"></div>
-      <div class="dung-hp-txt" id="dung-hp-txt">1000 / 1000 HP</div>
+      <div class="dung-hp-txt" id="dung-hp-txt">2200 / 2200 HP</div>
+    </div>
+    <div class="dung-player-row">
+      <div class="dung-hp-wrap dung-player-hp-wrap">
+        <div class="dung-hp-fill dung-player-hp-fill" id="dung-player-hp-fill"></div>
+        <div class="dung-hp-txt" id="dung-player-hp-txt">❤ Herói: 240 / 240 HP</div>
+      </div>
+      <span class="dung-status-badge" id="dung-escudo-badge" style="display:none;">🛡 ESCUDO</span>
+      <span class="dung-status-badge lento" id="dung-lento-badge" style="display:none;">🕸 LENTO</span>
     </div>
   </div>
 
   <div id="dungeon-vitoria">
-    <div class="dung-vit-tit">🏆 LICH REI DA FENDA DERROTADO!</div>
+    <div class="dung-vit-tit" id="dung-vit-tit">🏆 LICH REI DA FENDA DERROTADO!</div>
     <div class="dung-vit-sub" id="dung-vit-sub">+150 Ouro · +80 XP · +50 Pontos pro Clã</div>
     <button id="btn-dung-renascer" class="ouro">⚔ Lutar Novamente</button>
   </div>
@@ -1035,10 +1314,10 @@
     </div>
 
     <div class="barra" id="barra-dungeon" style="display:none;">
-      <button class="skill-btn" data-skill="corte"><span class="skill-cd"></span><span class="skill-nom">⚔ Corte</span><span class="skill-sub">1s</span></button>
-      <button class="skill-btn" data-skill="fogo"><span class="skill-cd"></span><span class="skill-nom">🔥 Bola de Fogo</span><span class="skill-sub">2s</span></button>
-      <button class="skill-btn" data-skill="raio"><span class="skill-cd"></span><span class="skill-nom">⚡ Raio Arcano</span><span class="skill-sub">2.5s</span></button>
-      <button class="skill-btn" data-skill="area"><span class="skill-cd"></span><span class="skill-nom">💥 Golpe de Área</span><span class="skill-sub">3.5s</span></button>
+      <button class="skill-btn" data-skill-slot="0" data-skill="seta"><span class="skill-cd"></span><span class="skill-nom"><span class="lbl-desk">✨ Seta</span><span class="lbl-mob">✨ Seta</span></span><span class="skill-sub">1.1s</span></button>
+      <button class="skill-btn" data-skill-slot="1" data-skill="explosao"><span class="skill-cd"></span><span class="skill-nom"><span class="lbl-desk">🔥 Explosão</span><span class="lbl-mob">🔥 Expl.</span></span><span class="skill-sub">3.0s</span></button>
+      <button class="skill-btn" data-skill-slot="2" data-skill="raio"><span class="skill-cd"></span><span class="skill-nom"><span class="lbl-desk">⚡ Raio</span><span class="lbl-mob">⚡ Raio</span></span><span class="skill-sub">4.5s</span></button>
+      <button class="skill-btn" data-skill-slot="3" data-skill="meteoro"><span class="skill-cd"></span><span class="skill-nom"><span class="lbl-desk">☄ Meteoro</span><span class="lbl-mob">☄ Met.</span></span><span class="skill-sub">8.5s</span></button>
     </div>
 
     <div class="dica" id="dica-controle">WASD / Setas ou Botão Direito: mover mapa · Botão Esquerdo: girar · Scroll: zoom · Clique em vagas/casas</div>

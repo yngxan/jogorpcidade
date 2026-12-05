@@ -864,4 +864,81 @@ export const sfx = {
       oscEnv(base * 2, base * 2, 0.16, { wave: 'sine', vol: 0.08, delay: d + 0.01, eco: true });
     });
   },
+
+  // --- PASSO 4 (SPRINT 1): RAINHA ARANHA, SKILLS NOVAS & ROTINA ---
+  bossAranha() {
+    // Grave ameaçador + guincho sinistro + cliques rápidos de quelíceras
+    oscEnv(88, 54, 0.78, { wave: 'sawtooth', vol: 0.2, cutoff: 520, eco: true });
+    oscEnv(132, 92, 0.65, { wave: 'triangle', vol: 0.22, delay: 0.04 });
+    oscEnv(1380, 520, 0.24, { wave: 'sawtooth', vol: 0.13, delay: 0.05, cutoff: 2600, eco: true });
+    [0.02, 0.09, 0.16, 0.24, 0.33].forEach((d, i) => {
+      const p = pitchVar(0.12);
+      noiseEnv(0.045, { tipo: 'bandpass', freqIni: (2400 - i * 180) * p, freqFim: 1100 * p, q: 3.2, vol: 0.18, delay: d });
+      oscEnv((920 - i * 65) * p, 420 * p, 0.04, { wave: 'square', vol: 0.09, delay: d, cutoff: 2800 });
+    });
+  },
+
+  teia() {
+    const p = pitchVar(0.07);
+    noiseEnv(0.13, { tipo: 'bandpass', freqIni: 2100 * p, freqFim: 850 * p, q: 3.8, vol: 0.2 });
+    oscEnv(310 * p, 690 * p, 0.05, { wave: 'triangle', vol: 0.14 });
+    oscEnv(690 * p, 240 * p, 0.07, { wave: 'triangle', vol: 0.12, delay: 0.045, eco: true });
+  },
+
+  veneno() {
+    // Borbulho ácido chiptune + chiado sutil
+    noiseEnv(0.26, { tipo: 'highpass', freqIni: 2600, freqFim: 1400, vol: 0.12, eco: true });
+    [0, 0.055, 0.115, 0.18].forEach((d, i) => {
+      const p = pitchVar(0.12);
+      const base = 240 + i * 55;
+      oscEnv(base * p, base * 2.05 * p, 0.075, { wave: 'sine', vol: 0.15, delay: d, eco: true });
+    });
+  },
+
+  escudo() {
+    const p = pitchVar(0.03);
+    [587.33, 880.0, 1174.66, 1760.0].forEach((f, idx) => {
+      oscEnv(f * p, f * p, 0.24, { wave: 'triangle', vol: 0.12, delay: idx * 0.028, eco: true });
+    });
+    oscEnv(2349 * p, 1760 * p, 0.16, { wave: 'sine', vol: 0.09, delay: 0.04, eco: true });
+  },
+
+  danoPlayer(bloqueado = false) {
+    const p = pitchVar(0.06);
+    if (bloqueado) {
+      oscEnv(520 * p, 290 * p, 0.08, { wave: 'triangle', vol: 0.14, eco: true });
+      oscEnv(130 * p, 72 * p, 0.09, { wave: 'triangle', vol: 0.15 });
+      return;
+    }
+    oscEnv(140 * p, 38 * p, 0.18, { wave: 'triangle', vol: 0.3 });
+    oscEnv(195 * p, 56 * p, 0.14, { wave: 'sawtooth', vol: 0.18, cutoff: 750 });
+    noiseEnv(0.11, { tipo: 'lowpass', freqIni: 820 * p, freqFim: 160, vol: 0.2 });
+  },
+
+  derrota() {
+    // Frase descendente curta de Game Over retrô (Mi menor)
+    const frase = [
+      [329.63, 0.0, 0.18],   // E4
+      [311.13, 0.17, 0.18],  // D#4
+      [293.66, 0.34, 0.18],  // D4
+      [246.94, 0.51, 0.52],  // B3
+    ];
+    frase.forEach(([f, d, dur]) => {
+      oscEnv(f, f * 0.985, dur, { wave: 'square', vol: 0.12, delay: d, cutoff: 2200, eco: true });
+      oscEnv(f * 0.5, f * 0.49, dur, { wave: 'triangle', vol: 0.14, delay: d });
+    });
+  },
+
+  tickRotina() {
+    // Sininho/plim bem suave e gostoso para ciclos automáticos
+    const p = pitchVar(0.03);
+    oscEnv(880 * p, 880 * p, 0.16, { wave: 'sine', vol: 0.075, eco: true });
+    oscEnv(1318.5 * p, 1318.5 * p, 0.2, { wave: 'triangle', vol: 0.055, delay: 0.055, eco: true });
+  },
+
+  bloqueado() {
+    const p = pitchVar(0.04);
+    oscEnv(185 * p, 145 * p, 0.06, { wave: 'square', vol: 0.12, cutoff: 1100 });
+    oscEnv(145 * p, 110 * p, 0.08, { wave: 'square', vol: 0.12, delay: 0.055, cutoff: 950 });
+  },
 };

@@ -3,8 +3,8 @@
 export const CHAVE_MISSOES = 'reinos_missoes_v1';
 
 export const MISSOES_DIARIAS = [
-  { id: 'treinar', titulo: 'Treinar na Escola', meta: 1, ouro: 60, xp: 30, acao: 'escola' },
-  { id: 'trabalhar', titulo: 'Trabalhar / Farmar', meta: 1, ouro: 80, xp: 25, acao: 'trabalho' },
+  { id: 'treinar', titulo: 'Treinar na Escola', meta: 2, ouro: 60, xp: 30, acao: 'escola' },
+  { id: 'trabalhar', titulo: 'Trabalhar / Farmar', meta: 2, ouro: 80, xp: 25, acao: 'trabalho' },
   { id: 'boss', titulo: 'Atacar o Boss na Dungeon', meta: 3, ouro: 120, xp: 50, acao: 'dungeon' },
 ];
 
@@ -129,8 +129,15 @@ export function criarMissoesDiarias({ onMudanca, onResgate } = {}) {
       registrarProgresso('boss', 1);
     }
   };
+  const onRotina = (ev) => {
+    const d = ev?.detail;
+    if (d?.tipo !== 'tick') return;
+    if (d.fase === 'manha') registrarProgresso('treinar', 1);
+    else if (d.fase === 'tarde') registrarProgresso('trabalhar', 1);
+  };
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('reinos:dungeon', onDungeon);
+    window.addEventListener('reinos:rotina', onRotina);
   }
 
   return {
@@ -146,6 +153,7 @@ export function criarMissoesDiarias({ onMudanca, onResgate } = {}) {
     destruir() {
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('reinos:dungeon', onDungeon);
+        window.removeEventListener('reinos:rotina', onRotina);
       }
     },
   };

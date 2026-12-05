@@ -10,6 +10,11 @@ export const TRABALHOS = [
 
 export const NOMES_CASAS = ['Cabana Simples', 'Casa de Pedra', 'Mini-Torre Nobre'];
 export const LOTES_POR_BAIRRO = 24;
+export const FOCOS_ROTINA = ['auto', 'ouro', 'xp', 'dungeon', 'obra'];
+
+function energiaMaxPorNivel(nivel) {
+  return (Number(nivel) || 1) >= 4 ? 11 : 10;
+}
 
 export function normalizarLoteLocal(idx) {
   const n = Math.trunc(Number(idx));
@@ -62,6 +67,10 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     xp: 0,
     xpProx: 40,
     ouro: 45,
+    energia: 10,
+    energiaMax: 10,
+    ultimoTickTs: Date.now(),
+    foco: 'auto',
     trabalho: 'fazendeiro',
     nivelEstudo: 1,
     nivelOficina: 1,
@@ -84,6 +93,13 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
         const d = JSON.parse(salvo);
         Object.assign(estado, d, { arroba: info.arroba, numero: info.numero });
         estado.loteLocal = normalizarLoteLocal(estado.loteLocal);
+        estado.energiaMax = energiaMaxPorNivel(estado.nivel);
+        const en = Number(d.energia);
+        estado.energia = Number.isFinite(en)
+          ? Math.max(0, Math.min(estado.energiaMax, Math.trunc(en)))
+          : estado.energiaMax;
+        estado.ultimoTickTs = Number(d.ultimoTickTs) || Date.now();
+        estado.foco = FOCOS_ROTINA.includes(d.foco) ? d.foco : 'auto';
         estado.avatar = Object.assign(padraoAvatar(), d.avatar || {});
         return estado;
       }
@@ -93,6 +109,10 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     estado.xp = 0;
     estado.xpProx = 40;
     estado.ouro = 45;
+    estado.energiaMax = energiaMaxPorNivel(1);
+    estado.energia = estado.energiaMax;
+    estado.ultimoTickTs = Date.now();
+    estado.foco = 'auto';
     estado.trabalho = 'fazendeiro';
     estado.nivelEstudo = 1;
     estado.nivelOficina = 1;
@@ -113,18 +133,30 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     } catch (_) {}
   }
 
+  function getBonusNivel(nv = estado.nivel) {
+    const nivel = Math.max(1, Math.min(10, Number(nv) || 1));
+    const ouroXp = nivel >= 9 ? 1.5 : nivel >= 5 ? 1.25 : nivel >= 2 ? 1.1 : 1.0;
+    const dano = nivel >= 10 ? 2.0 : nivel >= 3 ? 1.15 : 1.0;
+    return { nivel, ouroXp, dano };
+  }
+
   function ganhoTrabalho() {
     const t = TRABALHOS.find((x) => x.id === estado.trabalho) || TRABALHOS[0];
-    return Math.round(t.ouroBase * (1 + (estado.nivelOficina - 1) * 0.5));
+    return Math.round(t.ouroBase * (1 + (estado.nivelOficina - 1) * 0.5) * getBonusNivel().ouroXp);
   }
 
   function ganhoEstudo() {
-    return Math.round(22 * (1 + (estado.nivelEstudo - 1) * 0.5));
+    return Math.round(22 * (1 + (estado.nivelEstudo - 1) * 0.5) * getBonusNivel().ouroXp);
   }
 
   function custoEstudo() { return 30 * estado.nivelEstudo; }
   function custoOficina() { return 35 * estado.nivelOficina; }
   function custoCasa() { return estado.nivelCasa >= 3 ? 0 : (estado.nivelCasa === 1 ? 40 : 85); }
+  function nivelRequisitoCasa() {
+    if (estado.nivelCasa === 1) return 3;
+    if (estado.nivelCasa === 2) return 6;
+    return 0;
+  }
 
   function ganharXP(qtd) {
     const xpGanho = Math.max(0, Math.round(qtd));
@@ -134,6 +166,11 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
       estado.xp -= estado.xpProx;
       estado.nivel += 1;
       estado.xpProx = Math.round(estado.xpProx * 1.35);
+      const novoMax = energiaMaxPorNivel(estado.nivel);
+      if (novoMax > estado.energiaMax) {
+        estado.energia = Math.min(novoMax, estado.energia + (novoMax - estado.energiaMax));
+      }
+      estado.energiaMax = novoMax;
       subiu = true;
     }
     if (estado.nivel >= 10) estado.xp = estado.xpProx;
@@ -141,15 +178,100 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     return { xpGanho, subiu };
   }
 
-  function treinar() {
-    return ganharXP(ganhoEstudo());
+  function treinar(opts = {}) {
+    if ((estado.energia || 0) < 1) {
+      return { ok: false, motivo: 'sem_energia', msg: 'Sem energia! Aguarde a Noite para descansar.' };
+    }
+    estado.energia = Math.max(0, estado.energia - 1);
+    const bonusTiming = !!opts?.naHoraCerta;
+    const base = ganhoEstudo();
+    const xp = bonusTiming ? Math.round(base * 1.25) : base;
+    const { xpGanho, subiu } = ganharXP(xp);
+    return { ok: true, xpGanho, subiu, bonusTiming, energia: estado.energia, energiaMax: estado.energiaMax };
   }
 
-  function trabalhar() {
-    const ganho = ganhoTrabalho();
+  function trabalhar(opts = {}) {
+    if ((estado.energia || 0) < 1) {
+      return { ok: false, motivo: 'sem_energia', msg: 'Sem energia! Aguarde a Noite para descansar.' };
+    }
+    estado.energia = Math.max(0, estado.energia - 1);
+    const bonusTiming = !!opts?.naHoraCerta;
+    const base = ganhoTrabalho();
+    const ganho = bonusTiming ? Math.round(base * 1.25) : base;
     estado.ouro += ganho;
     salvar();
-    return { ganho };
+    return { ok: true, ganho, bonusTiming, energia: estado.energia, energiaMax: estado.energiaMax };
+  }
+
+  function processarCicloRotina(faseConcluida) {
+    estado.ultimoTickTs = Date.now();
+    if (faseConcluida === 'manha') {
+      const multFoco = estado.foco === 'xp' ? 1.4 : 1.0;
+      const xp = Math.round(ganhoEstudo() * 0.6 * multFoco);
+      const { xpGanho, subiu } = ganharXP(xp);
+      return { fase: 'manha', tipo: 'xp', xpGanho, subiu };
+    }
+    if (faseConcluida === 'tarde') {
+      const multFoco = estado.foco === 'ouro' ? 1.4 : 1.0;
+      const ouroGanho = Math.round(ganhoTrabalho() * 0.6 * multFoco);
+      estado.ouro += ouroGanho;
+      salvar();
+      return { fase: 'tarde', tipo: 'ouro', ouroGanho };
+    }
+    if (faseConcluida === 'noite') {
+      const rec = estado.nivelCasa >= 2 ? 3 : 2;
+      const antes = estado.energia;
+      estado.energia = Math.min(estado.energiaMax, estado.energia + rec);
+      const energiaGanho = estado.energia - antes;
+      const pontosClaGanho = estado.foco === 'obra' ? 10 : 5;
+      estado.pontosCla = (estado.pontosCla || 0) + pontosClaGanho;
+      salvar();
+      return {
+        fase: 'noite',
+        tipo: 'descanso',
+        energiaGanho,
+        pontosClaGanho,
+        energia: estado.energia,
+        energiaMax: estado.energiaMax,
+      };
+    }
+    salvar();
+    return { fase: faseConcluida, tipo: 'noop' };
+  }
+
+  function calcularGanhoOffline() {
+    const agora = Date.now();
+    const diff = agora - (Number(estado.ultimoTickTs) || agora);
+    if (diff < 120000) return { ciclos: 0, ouro: 0, xp: 0, energiaGanho: 0, subiu: false };
+
+    const tetoMs = 8 * 3600 * 1000;
+    const elapsed = Math.min(tetoMs, diff);
+    const ciclos = Math.max(1, Math.floor(elapsed / 180000));
+
+    const multXp = estado.foco === 'xp' ? 1.4 : 1.0;
+    const multOuro = estado.foco === 'ouro' ? 1.4 : 1.0;
+    const xpTotal = ciclos * Math.round(ganhoEstudo() * 0.6 * multXp);
+    const ouroTotal = ciclos * Math.round(ganhoTrabalho() * 0.6 * multOuro);
+    const recPorCiclo = estado.nivelCasa >= 2 ? 3 : 2;
+    const antesEn = estado.energia;
+    estado.energia = Math.min(estado.energiaMax, estado.energia + ciclos * recPorCiclo);
+    const energiaGanho = estado.energia - antesEn;
+
+    estado.ouro += ouroTotal;
+    estado.pontosCla = (estado.pontosCla || 0) + ciclos * (estado.foco === 'obra' ? 10 : 5);
+    estado.ultimoTickTs = agora;
+    const { subiu } = ganharXP(xpTotal);
+
+    return { ciclos, ouro: ouroTotal, xp: xpTotal, energiaGanho, subiu };
+  }
+
+  function setFoco(novoFoco) {
+    if (FOCOS_ROTINA.includes(novoFoco)) {
+      estado.foco = novoFoco;
+      salvar();
+      return true;
+    }
+    return false;
   }
 
   function ganharOuro(qtd) {
@@ -184,6 +306,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
 
   function evoluirCasa() {
     if (estado.nivelCasa >= 3) return false;
+    if (estado.nivel < nivelRequisitoCasa()) return false;
     const c = custoCasa();
     if (estado.ouro < c) return false;
     estado.ouro -= c;
@@ -222,6 +345,10 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     salvar,
     treinar,
     trabalhar,
+    processarCicloRotina,
+    calcularGanhoOffline,
+    setFoco,
+    getBonusNivel,
     ganharXP,
     ganharOuro,
     ganharPontosCla,
@@ -237,6 +364,7 @@ export function criarMoradorEstado(arrobaInicial = '@yngxan') {
     custoEstudo,
     custoOficina,
     custoCasa,
+    nivelRequisitoCasa,
   };
 }
 
