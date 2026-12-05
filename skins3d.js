@@ -12,6 +12,7 @@ export const SKINS_CATALOGO = [
   { id: 'espectro', nome: 'Espectro Encapuzado', subtitulo: 'Manto Flutuante da Fenda' },
   { id: 'cavaleiro_abissal', nome: 'Cavaleiro Abissal', subtitulo: 'Armadura Negra · Visor em Brasa' },
   { id: 'templario_solaris', nome: 'Templário Solaris', subtitulo: 'Bronze/Ouro · Brasão Solar & Capa' },
+  { id: 'boss_lich', nome: '👑 BOSS · Lich Rei da Fenda', subtitulo: 'Dungeon · 2,6× maior · Golpe de Área & Raio Arcano', boss: true },
 ];
 
 export const CHAPEUS_CATALOGO = [
@@ -2396,9 +2397,522 @@ export function criarPrefeito(opts = {}) {
   };
 }
 
+// ============================================================================
+// BOSS 1 DA DUNGEON: LICH REI DA FENDA (~2,6× maior que o boneco normal)
+// - Levita sobre um manto rasgado, costelas expostas com alma pulsando no peito
+// - Coroa de espinhos, cajado com orbe arcano e esfera de magia na mão esquerda
+// - atualizar(dt, andando): respiração pesada, levitação, manto ondulando, runas orbitando
+// - dispararAtaque(tipo?): alterna 'area' (golpe do cajado no chão + onda) e 'raio' (raio arcano)
+//   opts.aoAtaque({ tipo, origem, alvo, raio }) é chamado no impacto (posições em coordenadas do mundo)
+// ============================================================================
+const PALETA_BOSS = {
+  umbra: { magia: 0xa46cff, magiaEm: 0x6a1cff, alma: 0x5cfff0, almaEm: 0x18d8c8, trim: 0x3a2a70, trimEm: 0x2a0c6a, onda: 0x9a5cff },
+  solaris: { magia: 0xffa040, magiaEm: 0xff4a08, alma: 0xffe070, almaEm: 0xffa010, trim: 0x6a2418, trimEm: 0x5a1004, onda: 0xff8a2a },
+  neutro: { magia: 0xf0c456, magiaEm: 0xb88218, alma: 0xfff0b0, almaEm: 0xd8a020, trim: 0x5a4a30, trimEm: 0x3a2808, onda: 0xf0c456 },
+};
+
+export function criarBossLich(opts = {}) {
+  const ESCALA = opts.escala ?? 2.6;
+  let pal = PALETA_BOSS[opts.faccao] || PALETA_BOSS.umbra;
+  const root = new THREE.Group();
+  root.name = 'boss_lich';
+
+  // ---------- Materiais ----------
+  const matManto = matPS1(0x2c2440, 'manto_arcano', { doubleSide: true });
+  const matMantoBorda = matPS1(pal.trim, 'manto_arcano', { emissive: pal.trimEm, emissiveIntensity: 0.9, doubleSide: true });
+  const matOsso = matPS1(0xd2c6a8, 'pedra');
+  const matOssoEsc = matPS1(0x9a8e74, 'pedra');
+  const matMetal = matPS1(0x2a2a36, 'metal');
+  const matOuro = matPS1(0xc89a3a, 'metal', { emissive: 0x3a2404, emissiveIntensity: 0.6 });
+  const matMagia = matPS1(pal.magia, 'ruido', { semTextura: true, emissive: pal.magiaEm, emissiveIntensity: 2.8 });
+  const matAlma = matPS1(pal.alma, 'ruido', { semTextura: true, emissive: pal.almaEm, emissiveIntensity: 2.6 });
+  const matMadeira = matPS1(0x2a1e16, 'madeira');
+
+  // Sombra no chão (fica no root, não sobe com a levitação)
+  const sombra = criarSombra(0.5 * ESCALA * 0.62);
+  root.add(sombra);
+
+  // Corpo escalado (todo o modelo é construído em escala de boneco normal e depois ampliado)
+  const corpo = new THREE.Group();
+  corpo.scale.setScalar(ESCALA);
+  root.add(corpo);
+  const raiz = new THREE.Group(); // sobe/desce com a levitação
+  corpo.add(raiz);
+
+  // ---------- Manto (saia rasgada flutuante) ----------
+  const saia = meshPS1(new THREE.CylinderGeometry(0.24, 0.5, 0.95, 9, 1, true), matManto, 0.5);
+  saia.position.y = 0.58;
+  raiz.add(saia);
+  // Faixa rúnica na frente do manto + barra brilhante
+  const faixa = meshPS1(new THREE.BoxGeometry(0.16, 0.9, 0.02), matMantoBorda, 0.3);
+  faixa.position.set(0, 0.6, 0.38);
+  faixa.rotation.x = -0.26;
+  raiz.add(faixa);
+  for (let i = 0; i < 4; i++) {
+    const runa = new THREE.Mesh(new THREE.BoxGeometry(0.08 - (i % 2) * 0.03, 0.025, 0.01), matMagia);
+    runa.position.set(0, 0.88 - i * 0.17, 0.32 + i * 0.045);
+    runa.rotation.x = -0.26;
+    raiz.add(runa);
+  }
+  const barra = new THREE.Mesh(new THREE.TorusGeometry(0.49, 0.012, 3, 18), matMagia);
+  barra.rotation.x = Math.PI / 2;
+  barra.position.y = 0.13;
+  raiz.add(barra);
+  const cinto = meshPS1(new THREE.CylinderGeometry(0.25, 0.25, 0.07, 9), matMantoBorda, 0.3);
+  cinto.position.y = 1.03;
+  raiz.add(cinto);
+  const fivela = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.03), matMagia);
+  fivela.position.set(0, 1.03, 0.25);
+  raiz.add(fivela);
+
+  const tiras = [];
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2;
+    const pivo = new THREE.Group();
+    pivo.position.set(Math.cos(a) * 0.46, 0.14, Math.sin(a) * 0.46);
+    pivo.rotation.y = -a + Math.PI / 2;
+    const comp = 0.32 + (i % 3) * 0.1;
+    const tira = meshPS1(new THREE.BoxGeometry(0.15, comp, 0.02), i % 2 ? matManto : matMantoBorda, 0.25);
+    tira.position.y = -comp / 2;
+    pivo.add(tira);
+    raiz.add(pivo);
+    tiras.push({ pivo, fase: i * 0.7, base: 0.18 });
+  }
+
+  // Correntes penduradas no cinto
+  for (const lado of [-1, 1]) {
+    for (let k = 0; k < 5; k++) {
+      const elo = meshPS1(new THREE.TorusGeometry(0.025, 0.008, 3, 6), matMetal, 0.1);
+      elo.position.set(lado * 0.2, 0.98 - k * 0.05, 0.16);
+      elo.rotation.y = k % 2 ? Math.PI / 2 : 0;
+      raiz.add(elo);
+    }
+  }
+
+  // ---------- Tronco: coluna + costelas + alma pulsante ----------
+  const tronco = new THREE.Group();
+  tronco.position.y = 1.06;
+  raiz.add(tronco);
+  const peito = new THREE.Group(); // escala com a respiração
+  tronco.add(peito);
+  const coluna = meshPS1(new THREE.CylinderGeometry(0.035, 0.04, 0.5, 5), matOssoEsc, 0.2);
+  coluna.position.set(0, 0.25, -0.08);
+  peito.add(coluna);
+  for (let i = 0; i < 5; i++) {
+    const r = 0.16 - Math.abs(i - 2) * 0.012;
+    const costela = meshPS1(new THREE.TorusGeometry(r, 0.016, 3, 9, Math.PI * 1.25), matOsso, 0.15);
+    costela.position.set(0, 0.1 + i * 0.075, -0.04);
+    costela.rotation.set(Math.PI / 2, 0, Math.PI * 1.375);
+    peito.add(costela);
+  }
+  const esterno = meshPS1(new THREE.BoxGeometry(0.04, 0.3, 0.03), matOsso, 0.15);
+  esterno.position.set(0, 0.26, 0.12);
+  peito.add(esterno);
+  const alma = new THREE.Mesh(new THREE.IcosahedronGeometry(0.075, 0), matAlma);
+  alma.position.set(0, 0.24, 0.0);
+  peito.add(alma);
+  const luzAlma = new THREE.PointLight(pal.alma, 1.6, 2.4, 1.6);
+  luzAlma.position.set(0, 0.24, 0.12);
+  peito.add(luzAlma);
+
+  // Gola alta do manto atrás da cabeça + ombreiras com espinhos
+  const gola = meshPS1(new THREE.CylinderGeometry(0.3, 0.19, 0.4, 8, 1, true, Math.PI * 0.45, Math.PI * 1.1), matMantoBorda, 0.3);
+  gola.position.set(0, 0.66, -0.04);
+  tronco.add(gola);
+  const capa = meshPS1(new THREE.CylinderGeometry(0.24, 0.44, 0.95, 8, 1, true, Math.PI * 0.62, Math.PI * 0.76), matManto, 0.4);
+  capa.position.set(0, -0.02, -0.06);
+  tronco.add(capa);
+  const ombreiras = [];
+  for (const lado of [-1, 1]) {
+    const omb = new THREE.Group();
+    omb.position.set(lado * 0.24, 0.5, 0);
+    const casco = meshPS1(new THREE.SphereGeometry(0.13, 6, 4, 0, Math.PI * 2, 0, Math.PI / 2), matMetal, 0.2);
+    casco.scale.set(1.15, 0.8, 1);
+    const borda = meshPS1(new THREE.TorusGeometry(0.13, 0.015, 3, 8), matOuro, 0.1);
+    borda.rotation.x = Math.PI / 2;
+    omb.add(casco, borda);
+    for (let k = 0; k < 3; k++) {
+      const esp = meshPS1(new THREE.ConeGeometry(0.03, 0.18 - k * 0.03, 4), matOssoEsc, 0.1);
+      esp.position.set(lado * (0.03 + k * 0.04), 0.1 - k * 0.02, -0.03 + k * 0.03);
+      esp.rotation.z = -lado * (0.35 + k * 0.25);
+      omb.add(esp);
+    }
+    tronco.add(omb);
+    ombreiras.push(omb);
+  }
+
+  // ---------- Cabeça: crânio + coroa de espinhos ----------
+  const cabeca = new THREE.Group();
+  cabeca.position.set(0, 0.72, 0.02);
+  tronco.add(cabeca);
+  const cranio = construirCranioPS1({ escala: 1.15, corOlho: pal.alma, corOlhoEmissive: pal.almaEm, matOsso, matOssoSombra: matOssoEsc });
+  cabeca.add(cranio.grupo);
+  const coroa = new THREE.Group();
+  coroa.position.y = 0.11;
+  cabeca.add(coroa);
+  const aro = meshPS1(new THREE.CylinderGeometry(0.115, 0.125, 0.045, 8), matOuro, 0.15);
+  coroa.add(aro);
+  const gemasCoroa = [];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    const alt = i === 0 ? 0.2 : (i % 2 ? 0.1 : 0.15);
+    const esp = meshPS1(new THREE.ConeGeometry(0.024, alt, 4), matOuro, 0.1);
+    esp.position.set(Math.sin(a) * 0.115, alt / 2 + 0.02, Math.cos(a) * 0.115);
+    esp.rotation.x = Math.cos(a) * 0.18;
+    esp.rotation.z = -Math.sin(a) * 0.18;
+    coroa.add(esp);
+    if (i % 2 === 0) {
+      const gema = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), matMagia);
+      gema.position.set(Math.sin(a) * 0.125, 0.0, Math.cos(a) * 0.125);
+      coroa.add(gema);
+      gemasCoroa.push(gema);
+    }
+  }
+
+  // ---------- Braços esqueléticos ----------
+  function criarBraco(lado) {
+    const ombro = new THREE.Group();
+    ombro.position.set(lado * 0.27, 0.46, 0);
+    tronco.add(ombro);
+    const manga = meshPS1(new THREE.CylinderGeometry(0.07, 0.12, 0.3, 6, 1, true), matManto, 0.2);
+    manga.position.y = -0.14;
+    ombro.add(manga);
+    const umero = meshPS1(new THREE.CylinderGeometry(0.022, 0.02, 0.3, 4), matOsso, 0.15);
+    umero.position.y = -0.17;
+    ombro.add(umero);
+    const cotovelo = new THREE.Group();
+    cotovelo.position.y = -0.32;
+    ombro.add(cotovelo);
+    const radio = meshPS1(new THREE.CylinderGeometry(0.018, 0.016, 0.28, 4), matOsso, 0.15);
+    radio.position.y = -0.14;
+    cotovelo.add(radio);
+    const pulseira = meshPS1(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 6), matOuro, 0.1);
+    pulseira.position.y = -0.24;
+    cotovelo.add(pulseira);
+    const mao = new THREE.Group();
+    mao.position.y = -0.3;
+    cotovelo.add(mao);
+    const palma = meshPS1(new THREE.BoxGeometry(0.06, 0.05, 0.035), matOsso, 0.1);
+    mao.add(palma);
+    for (let f = 0; f < 4; f++) {
+      const dedo = meshPS1(new THREE.ConeGeometry(0.009, 0.08, 3), matOssoEsc, 0.05);
+      dedo.position.set((f - 1.5) * 0.016, -0.06, 0.01);
+      dedo.rotation.x = Math.PI + 0.3;
+      mao.add(dedo);
+    }
+    return { ombro, cotovelo, mao };
+  }
+  const bracoD = criarBraco(-1);
+  const bracoE = criarBraco(1);
+
+  // Cajado na mão direita (crânio-gaiola + orbe + anel flutuante)
+  const cajado = new THREE.Group();
+  cajado.position.set(0, -0.02, 0.02);
+  bracoD.mao.add(cajado);
+  const haste = meshPS1(new THREE.CylinderGeometry(0.018, 0.024, 1.9, 5), matMadeira, 0.3);
+  haste.position.y = 0.2;
+  cajado.add(haste);
+  const pontaInf = meshPS1(new THREE.ConeGeometry(0.03, 0.12, 4), matOuro, 0.1);
+  pontaInf.position.y = -0.8;
+  pontaInf.rotation.x = Math.PI;
+  cajado.add(pontaInf);
+  const topoCajado = new THREE.Group();
+  topoCajado.position.y = 1.18;
+  cajado.add(topoCajado);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const garra = meshPS1(new THREE.ConeGeometry(0.02, 0.24, 3), matOssoEsc, 0.08);
+    garra.position.set(Math.cos(a) * 0.07, 0.05, Math.sin(a) * 0.07);
+    garra.rotation.z = -Math.cos(a) * 0.45;
+    garra.rotation.x = Math.sin(a) * 0.45;
+    topoCajado.add(garra);
+  }
+  const orbe = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 0), matMagia);
+  orbe.position.y = 0.07;
+  topoCajado.add(orbe);
+  const anelOrbe = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.008, 3, 12), matMagia);
+  anelOrbe.position.y = 0.07;
+  topoCajado.add(anelOrbe);
+  const luzOrbe = new THREE.PointLight(pal.magia, 1.8, 3.2, 1.6);
+  luzOrbe.position.y = 0.07;
+  topoCajado.add(luzOrbe);
+
+  // Esfera arcana flutuando sobre a mão esquerda
+  const esferaMao = new THREE.Group();
+  esferaMao.position.set(0, 0.02, 0.1);
+  bracoE.mao.add(esferaMao);
+  const esfera = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 0), matAlma);
+  esferaMao.add(esfera);
+  const anelEsfera = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.006, 3, 10), matAlma);
+  esferaMao.add(anelEsfera);
+
+  // ---------- Runas orbitando o Lich ----------
+  const runas = [];
+  for (let i = 0; i < 5; i++) {
+    const r = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), i % 2 ? matMagia : matAlma);
+    r.scale.set(0.6, 1.4, 0.6);
+    raiz.add(r);
+    runas.push({ mesh: r, fase: (i / 5) * Math.PI * 2, alt: 0.9 + (i % 3) * 0.22 });
+  }
+
+  // ---------- Efeitos próprios do ataque (sem depender do vfx3d) ----------
+  const matOnda = new THREE.MeshBasicMaterial({ color: pal.onda, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const onda = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 28), matOnda);
+  onda.rotation.x = -Math.PI / 2;
+  onda.position.y = 0.04;
+  onda.visible = false;
+  root.add(onda);
+  const matRaio = new THREE.MeshBasicMaterial({ color: pal.magia, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const raio = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2), matRaio);
+  raio.visible = false;
+  root.add(raio);
+  const nucleoRaio = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  raio.add(nucleoRaio);
+  nucleoRaio.scale.set(0.4, 0.4, 1);
+
+  // ---------- Facção e olhos ----------
+  function aplicarPaleta() {
+    matMagia.color.setHex(pal.magia);
+    matMagia.emissive.setHex(pal.magiaEm);
+    matAlma.color.setHex(pal.alma);
+    matAlma.emissive.setHex(pal.almaEm);
+    matMantoBorda.color.setHex(pal.trim);
+    matMantoBorda.emissive.setHex(pal.trimEm);
+    luzAlma.color.setHex(pal.alma);
+    luzOrbe.color.setHex(pal.magia);
+    matOnda.color.setHex(pal.onda);
+    matRaio.color.setHex(pal.magia);
+    cranio.setCorOlhos(pal.alma, pal.almaEm);
+  }
+  function setFaccao(id) {
+    pal = PALETA_BOSS[id] || PALETA_BOSS.umbra;
+    aplicarPaleta();
+  }
+  function setCorOlhos(modo) {
+    if (modo === 'fogo') cranio.setCorOlhos(0xff8c1a, 0xff4500);
+    else if (modo === 'roxo') cranio.setCorOlhos(0xd855ff, 0x9018ff);
+    else if (modo === 'ciano') cranio.setCorOlhos(0x4effe0, 0x22ffd8);
+    else cranio.setCorOlhos(pal.alma, pal.almaEm);
+  }
+
+  // ---------- Animação ----------
+  const DUR_ATAQUE = 1.9;
+  const anim = { t: Math.random() * 10, ataqueT: 0, tipo: 'area', proximo: 'area', impactou: false, ondaT: 0, raioT: 0 };
+  const _v1 = new THREE.Vector3();
+  const _v2 = new THREE.Vector3();
+
+  function dispararAtaque(tipo) {
+    if (anim.ataqueT > 0) return;
+    anim.tipo = tipo || anim.proximo;
+    anim.proximo = anim.tipo === 'area' ? 'raio' : 'area';
+    anim.ataqueT = DUR_ATAQUE;
+    anim.impactou = false;
+  }
+
+  function getPontoOrbe(alvo = new THREE.Vector3()) {
+    return orbe.getWorldPosition(alvo);
+  }
+
+  function impacto() {
+    root.updateMatrixWorld(true);
+    const origem = getPontoOrbe(_v1).clone();
+    if (anim.tipo === 'area') {
+      anim.ondaT = 0.9;
+      onda.visible = true;
+      const alvo = root.localToWorld(_v2.set(0, 0.05, 0.9 * ESCALA * 0.4)).clone();
+      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'area', origem, alvo, raio: 2.6 * ESCALA * 0.62, faccao: opts.faccao || 'umbra' });
+    } else {
+      anim.raioT = 0.55;
+      raio.visible = true;
+      const alvo = root.localToWorld(_v2.set(0, 0.05, 3.2 * ESCALA * 0.62)).clone();
+      if (opts.aoAtaque) opts.aoAtaque({ tipo: 'raio', origem, alvo, raio: 0.6 * ESCALA, faccao: opts.faccao || 'umbra' });
+    }
+  }
+
+  function atualizar(dt, andando = false) {
+    anim.t += dt;
+    const t = anim.t;
+
+    // Levitação pesada + sombra respirando
+    const flut = Math.sin(t * 1.3) * 0.05 + (andando ? Math.abs(Math.sin(t * 2.6)) * 0.03 : 0);
+    raiz.position.y = 0.2 + flut;
+    sombra.scale.setScalar(1 - flut * 1.6);
+    sombra.material.opacity = 0.5 - flut * 1.2;
+
+    // Respiração pesada (peito expande, ombros sobem)
+    const resp = Math.sin(t * 1.05);
+    peito.scale.set(1 + resp * 0.05, 1 + resp * 0.03, 1 + resp * 0.06);
+    for (const o of ombreiras) o.position.y = 0.5 + resp * 0.012;
+    tronco.rotation.x = (andando ? 0.16 : 0.04) + resp * 0.015;
+    cabeca.rotation.y = Math.sin(t * 0.45) * 0.28;
+    cabeca.rotation.x = -0.06 + Math.sin(t * 0.9) * 0.04;
+    cranio.mandibula.rotation.x = 0.05 + Math.max(0, Math.sin(t * 0.7)) * 0.08;
+
+    // Manto ondulando
+    const vel = andando ? 6.0 : 2.4;
+    for (const tr of tiras) {
+      tr.pivo.rotation.x = tr.base + (andando ? -0.25 : 0) + Math.sin(t * vel + tr.fase) * 0.2;
+    }
+
+    // Brilhos
+    const pulso = 0.5 + Math.sin(t * 2.2) * 0.5;
+    matAlma.emissiveIntensity = 2.0 + pulso * 1.4;
+    luzAlma.intensity = 1.2 + pulso * 0.9;
+    alma.rotation.y = t * 1.2;
+    alma.scale.setScalar(1 + resp * 0.15);
+    anelOrbe.rotation.x = t * 1.6;
+    anelOrbe.rotation.y = t * 0.9;
+    anelEsfera.rotation.x = t * 2.1;
+    esfera.position.y = Math.sin(t * 2.8) * 0.02;
+    for (const g of gemasCoroa) g.rotation.y = t * 2;
+
+    // Braços em pose de idle
+    bracoD.ombro.rotation.set(-0.35 + resp * 0.03, 0, 0.18);
+    bracoD.cotovelo.rotation.x = -0.75;
+    bracoE.ombro.rotation.set(-0.55 + Math.sin(t * 1.4) * 0.06, 0, -0.32);
+    bracoE.cotovelo.rotation.x = -1.05;
+    cajado.rotation.x = 0.75;
+
+    let velRunas = 0.8;
+    let raioRunas = 0.62;
+    let carga = 0;
+
+    // ---------- Ataque ----------
+    if (anim.ataqueT > 0) {
+      anim.ataqueT = Math.max(0, anim.ataqueT - dt);
+      const p = 1 - anim.ataqueT / DUR_ATAQUE;
+      const ease = (x) => x * x * (3 - 2 * x);
+      if (anim.tipo === 'area') {
+        if (p < 0.45) {
+          // Carrega: ergue o cajado acima da cabeça
+          const k = ease(p / 0.45);
+          carga = k;
+          bracoD.ombro.rotation.x = -0.35 - k * 2.4;
+          bracoD.ombro.rotation.z = 0.18 - k * 0.1;
+          bracoD.cotovelo.rotation.x = -0.75 + k * 0.45;
+          bracoE.ombro.rotation.x = -0.55 - k * 1.6;
+          tronco.rotation.x = -k * 0.18;
+          raiz.position.y += k * 0.12;
+        } else if (p < 0.58) {
+          // Desce o cajado com tudo no chão
+          const k = ease((p - 0.45) / 0.13);
+          carga = 1 - k * 0.3;
+          bracoD.ombro.rotation.x = -2.75 + k * 2.2;
+          bracoD.cotovelo.rotation.x = -0.3 - k * 0.2;
+          bracoE.ombro.rotation.x = -2.15 + k * 1.4;
+          tronco.rotation.x = -0.18 + k * 0.5;
+          raiz.position.y += 0.12 - k * 0.2;
+          if (k >= 0.95 && !anim.impactou) { anim.impactou = true; impacto(); }
+        } else {
+          // Recupera
+          const k = ease((p - 0.58) / 0.42);
+          carga = 0.7 * (1 - k);
+          bracoD.ombro.rotation.x = -0.55 + k * 0.2;
+          bracoE.ombro.rotation.x = -0.75 + k * 0.2;
+          tronco.rotation.x = 0.32 * (1 - k) + 0.04 * k;
+          raiz.position.y -= 0.08 * (1 - k);
+        }
+      } else {
+        // Raio arcano: aponta o cajado pra frente e dispara
+        if (p < 0.4) {
+          const k = ease(p / 0.4);
+          carga = k;
+          bracoD.ombro.rotation.x = -0.35 - k * 1.25;
+          bracoD.cotovelo.rotation.x = -0.75 + k * 0.7;
+          bracoE.ombro.rotation.x = -0.55 - k * 0.9;
+          bracoE.ombro.rotation.z = -0.32 + k * 0.2;
+          cabeca.rotation.y *= 1 - k;
+        } else if (p < 0.72) {
+          carga = 1;
+          bracoD.ombro.rotation.x = -1.6 + Math.sin(t * 40) * 0.02;
+          bracoD.cotovelo.rotation.x = -0.05;
+          bracoE.ombro.rotation.x = -1.45;
+          tronco.rotation.x = -0.08;
+          cabeca.rotation.y = 0;
+          cajado.rotation.x = 1.55;
+          if (!anim.impactou) { anim.impactou = true; impacto(); }
+        } else {
+          const k = ease((p - 0.72) / 0.28);
+          carga = 1 - k;
+          bracoD.ombro.rotation.x = -1.6 + k * 1.25;
+          bracoE.ombro.rotation.x = -1.45 + k * 0.9;
+          cajado.rotation.x = 1.55 - k * 0.8;
+        }
+      }
+      velRunas = 0.8 + carga * 5;
+      raioRunas = 0.62 - carga * 0.3;
+    }
+
+    // Carga deixa orbe, olhos e coroa mais fortes
+    orbe.scale.setScalar(1 + carga * 0.9 + Math.sin(t * 6) * 0.06);
+    matMagia.emissiveIntensity = 2.6 + carga * 3.5 + Math.sin(t * 5) * 0.3;
+    luzOrbe.intensity = 1.5 + carga * 4;
+    if (cranio.matOlho) cranio.matOlho.emissiveIntensity = 2.2 + carga * 3;
+
+    for (const r of runas) {
+      const a = r.fase + t * velRunas;
+      r.mesh.position.set(Math.cos(a) * raioRunas, r.alt + Math.sin(t * 2 + r.fase) * 0.06, Math.sin(a) * raioRunas);
+      r.mesh.rotation.y = t * 3;
+    }
+
+    // Onda de choque própria
+    if (anim.ondaT > 0) {
+      anim.ondaT = Math.max(0, anim.ondaT - dt);
+      const k = 1 - anim.ondaT / 0.9;
+      const r = 0.3 + k * 2.6 * ESCALA * 0.62;
+      onda.scale.set(r, r, r);
+      onda.position.z = 0.9 * ESCALA * 0.4;
+      matOnda.opacity = (1 - k) * 0.9;
+      if (anim.ondaT === 0) onda.visible = false;
+    }
+
+    // Raio arcano próprio (do orbe até o chão à frente)
+    if (anim.raioT > 0) {
+      anim.raioT = Math.max(0, anim.raioT - dt);
+      root.updateMatrixWorld(true);
+      const de = root.worldToLocal(getPontoOrbe(_v1));
+      const para = _v2.set(0, 0.05, 3.2 * ESCALA * 0.62);
+      raio.position.copy(de);
+      raio.lookAt(root.localToWorld(para.clone()));
+      const len = de.distanceTo(para);
+      const k = anim.raioT / 0.55;
+      const larg = (0.06 + Math.sin(t * 60) * 0.015) * ESCALA * k;
+      raio.scale.set(larg, larg, len);
+      matRaio.opacity = Math.min(1, k * 1.6);
+      nucleoRaio.material.opacity = Math.min(1, k * 1.8);
+      if (anim.raioT === 0) raio.visible = false;
+    }
+  }
+
+  aplicarPaleta();
+  if (opts.corOlhos) setCorOlhos(opts.corOlhos);
+
+  return {
+    root,
+    id: 'boss_lich',
+    ehBoss: true,
+    escala: ESCALA,
+    alturaFoco: 1.25 * ESCALA,
+    slots: { cabeca, maoD: bracoD.mao, maoE: bracoE.mao, tronco },
+    atualizar,
+    dispararAtaque,
+    dispararAcao: () => dispararAtaque(),
+    getPontoOrbe,
+    setAoAtaque: (fn) => { opts.aoAtaque = fn; },
+    setFaccao,
+    setCorOlhos,
+    // O Boss usa o próprio cajado: ignora chapéu, arma e escudo da loja
+    setChapeu: () => {},
+    setArma: () => {},
+    setEscudo: () => {},
+  };
+}
+
 // Factory unificada de skins
 export function criarSkin(id = 'esqueleto', opts = {}) {
   switch (id) {
+    case 'boss_lich': return criarBossLich(opts);
     case 'prefeito': return criarPrefeito(opts);
     case 'espectro': return criarSkinEspectro(opts);
     case 'cavaleiro_abissal': return criarSkinCavaleiroAbissal(opts);

@@ -314,9 +314,43 @@
       <section class="secao">
         <div class="secao-titulo">
           <h2>Skins & Personagens 3D</h2>
-          <span>5 modelos</span>
+          <span>6 modelos</span>
         </div>
         <div class="lista-1" id="listaSkins"></div>
+      </section>
+
+      <!-- CENÁRIO / DUNGEON -->
+      <section class="secao">
+        <div class="secao-titulo">
+          <h2>Cenário</h2>
+          <span>dungeon3d.js</span>
+        </div>
+        <div class="grade-3">
+          <button class="opt-btn centro ativo" data-cena="vitrine">Vitrine</button>
+          <button class="opt-btn centro" data-cena="arena">Arena<small>Dungeon</small></button>
+          <button class="opt-btn centro" data-cena="entrada">Entrada<small>Dungeon</small></button>
+        </div>
+      </section>
+
+      <!-- VFX 3D -->
+      <section class="secao">
+        <div class="secao-titulo">
+          <h2>VFX 3D · Testar</h2>
+          <span>vfx3d.js</span>
+        </div>
+        <div class="grade-3">
+          <button class="opt-btn centro" data-vfx="corte">Corte</button>
+          <button class="opt-btn centro" data-vfx="fogo">Bola de Fogo</button>
+          <button class="opt-btn centro" data-vfx="arcana">Esfera Arcana</button>
+          <button class="opt-btn centro" data-vfx="raio">Raio Arcano</button>
+          <button class="opt-btn centro" data-vfx="area">Golpe de Área</button>
+          <button class="opt-btn centro" data-vfx="pedras">Pedras</button>
+        </div>
+        <div class="grade-3" style="margin-top: 6px;">
+          <button class="opt-btn centro ativo" data-amb="nenhum">Sem Ambiente</button>
+          <button class="opt-btn centro" data-amb="dia">Folhas<small>Dia</small></button>
+          <button class="opt-btn centro" data-amb="noite">Vagalumes<small>Noite</small></button>
+        </div>
       </section>
 
       <!-- CHAPÉU / ELMO (ESQUELETO) + OLHOS -->
@@ -376,6 +410,8 @@
       criarPet,
       criarArma,
     } from './skins3d.js';
+    import { criarEntradaDungeon, criarArenaDungeon } from './dungeon3d.js';
+    import { criarVFX3D } from './vfx3d.js';
 
     // =========================================================================
     // CENA & PIPELINE PS1 LOOK 2
@@ -461,6 +497,28 @@
     fundoPortal.position.set(0, 2.2, -5.2);
     cena.add(fundoPortal);
 
+    // Tudo que pertence ao cenário "Vitrine" (some quando troca pra Dungeon)
+    const propsVitrine = cena.children.filter((o) => o !== luzAmb && o !== luzKey && o !== luzRim);
+
+    // =========================================================================
+    // CENÁRIOS DA DUNGEON (dungeon3d.js) + VFX 3D (vfx3d.js)
+    // =========================================================================
+    const arena = criarArenaDungeon();
+    arena.grupo.visible = false;
+    cena.add(arena.grupo);
+
+    const entrada = criarEntradaDungeon();
+    entrada.grupo.position.set(0, 0, -4.6);
+    entrada.grupo.visible = false;
+    cena.add(entrada.grupo);
+    const chaoEntrada = meshPS1(new THREE.CylinderGeometry(16, 16, 0.1, 18), matPS1(0x2e3428, 'chao_pedra'), 1.2, { castShadow: false });
+    chaoEntrada.position.y = -0.05;
+    chaoEntrada.visible = false;
+    cena.add(chaoEntrada);
+
+    const fx = criarVFX3D();
+    cena.add(fx.grupo);
+
     // Palco giratório (contém a skin atual + pet atual)
     const giratorio = new THREE.Group();
     giratorio.position.y = 0.06;
@@ -480,6 +538,8 @@
       andando: false,
       autoGiro: true,
       foco: 'corpo',
+      cena: 'vitrine',
+      ambiente: 'nenhum',
     };
 
     let skinAtual = null;
@@ -509,8 +569,11 @@
         faccao: estado.faccao,
         chapeu: estado.chapeu,
         corOlhos: estado.corOlhos,
+        aoAtaque: aoAtaqueBoss,
       });
       giratorio.add(skinAtual.root);
+      // Boss é bem maior: reenquadra a câmera
+      aplicarPresetFoco(estado.foco);
 
       // Reacopla arma e escudo
       aplicarArma();
@@ -575,20 +638,24 @@
       estado.faccao = id;
       document.body.classList.toggle('solaris', id === 'solaris');
 
-      if (id === 'solaris') {
+      if (estado.cena !== 'vitrine') {
+        // Cenário da Dungeon mantém fundo escuro
+      } else if (id === 'solaris') {
         cena.background.setHex(0x130a0d);
         cena.fog.color.setHex(0x130a0d);
         luzRim.color.setHex(0xff9e38);
         luzChao.color.setHex(0xff5218);
         matAnel.color.setHex(0xffa638);
-        estado.corOlhos = 'fogo';
       } else {
         cena.background.setHex(0x0b0916);
         cena.fog.color.setHex(0x0b0916);
         luzRim.color.setHex(0x55ffe0);
         luzChao.color.setHex(0x3a62ff);
         matAnel.color.setHex(0x4effe0);
-        estado.corOlhos = 'ciano';
+      }
+      estado.corOlhos = id === 'solaris' ? 'fogo' : 'ciano';
+      if (estado.cena !== 'vitrine') {
+        luzRim.color.setHex(id === 'solaris' ? 0xff9e38 : 0x55ffe0);
       }
 
       if (skinAtual && skinAtual.setFaccao) skinAtual.setFaccao(id);
@@ -615,6 +682,21 @@
     function aplicarPresetFoco(modo) {
       estado.foco = modo;
       marcarAtivo('[data-foco]', 'foco', modo);
+      const boss = skinAtual && skinAtual.ehBoss;
+      if (boss) {
+        const e = skinAtual.escala;
+        if (modo === 'rosto') { camDistAlvo = 1.5 * e; camAlvoY = 1.98 * e; camAlvoX = 0; }
+        else if (modo === 'arma') { camDistAlvo = 2.0 * e; camAlvoY = 1.4 * e; camAlvoX = -0.3 * e; }
+        else { camDistAlvo = 4.3 * e; camAlvoY = 1.12 * e; camAlvoX = 0; }
+        if (estado.cena === 'entrada' && modo === 'corpo') { camDistAlvo = 4.6 * e; camAlvoY = 1.15 * e; }
+        return;
+      }
+      if (estado.cena === 'entrada' && modo === 'corpo') {
+        camDistAlvo = 9.5;
+        camAlvoY = 2.2;
+        camAlvoX = 0;
+        return;
+      }
       if (modo === 'rosto') {
         camDistAlvo = 1.48;
         camAlvoY = 1.66;
@@ -648,7 +730,8 @@
     window.addEventListener('pointerup', () => { arrastando = false; });
     palco.addEventListener('wheel', (e) => {
       e.preventDefault();
-      camDistAlvo = Math.max(1.25, Math.min(5.2, camDistAlvo + e.deltaY * 0.0022));
+      const maxDist = (skinAtual && skinAtual.ehBoss) || estado.cena !== 'vitrine' ? 16 : 5.2;
+      camDistAlvo = Math.max(1.25, Math.min(maxDist, camDistAlvo + e.deltaY * 0.0022 * (maxDist / 5.2)));
     }, { passive: false });
 
     // =========================================================================
@@ -745,14 +828,100 @@
       });
     }
 
+    // =========================================================================
+    // VFX 3D: ataques, botões de teste e ambiente
+    // =========================================================================
+    function frenteDoModelo(dist = 1, altura = 1) {
+      const a = giratorio.rotation.y;
+      return new THREE.Vector3(Math.sin(a) * dist, altura, Math.cos(a) * dist);
+    }
+
+    function aoAtaqueBoss(ev) {
+      const f = estado.faccao;
+      if (ev.tipo === 'area') {
+        fx.ondaArea(ev.alvo, ev.raio, f);
+        ps1.flash(f === 'solaris' ? 0xffa040 : 0xa46cff, 0.35);
+      } else {
+        fx.raioArcano(ev.origem, ev.alvo, f, 0.55, 0.22);
+        fx.explosaoMagica(ev.alvo, f, 1.4);
+        fx.pedrasVoando(ev.alvo, 8, 0.8);
+        ps1.flash(0xffffff, 0.25);
+      }
+    }
+
+    function dispararAcaoComVFX() {
+      if (!skinAtual) return;
+      skinAtual.dispararAcao();
+      if (skinAtual.ehBoss) return; // o Boss chama aoAtaqueBoss no impacto
+      const arma = ARMAS_CATALOGO.find((a) => a.id === estado.armaId);
+      setTimeout(() => {
+        if (arma && arma.tipoAcao === 'magia') testarVFX(estado.faccao === 'solaris' ? 'fogo' : 'arcana');
+        else testarVFX('corte');
+      }, 220);
+    }
+
+    function testarVFX(tipo) {
+      const boss = skinAtual && skinAtual.ehBoss;
+      const e = boss ? skinAtual.escala : 1;
+      const a = giratorio.rotation.y;
+      const f = estado.faccao;
+      if (tipo === 'corte') {
+        fx.corteEspada(frenteDoModelo(0.55 * e, 1.05 * e), a, f === 'solaris' ? 0xffb040 : 0x66ffe0, 0.9 * e, 0.6);
+      } else if (tipo === 'fogo' || tipo === 'arcana') {
+        const de = frenteDoModelo(0.4 * e, 1.25 * e);
+        const para = frenteDoModelo(4.2 * e, 0.1);
+        fx.projetil(de, para, tipo === 'fogo' ? 'solaris' : 'umbra', { tamanho: e > 1 ? 1.6 : 1 });
+      } else if (tipo === 'raio') {
+        fx.raioArcano(frenteDoModelo(0.4 * e, 1.3 * e), frenteDoModelo(4.5 * e, 0.1), f, 0.6, 0.16 * Math.sqrt(e));
+        fx.explosaoMagica(frenteDoModelo(4.5 * e, 0.3), f, 1);
+      } else if (tipo === 'area') {
+        fx.ondaArea(frenteDoModelo(0.6 * e, 0), 3.2 * e, f);
+      } else if (tipo === 'pedras') {
+        fx.pedrasVoando(frenteDoModelo(1.8 * e, 0), 16, 1);
+      }
+    }
+
+    for (const b of document.querySelectorAll('[data-vfx]')) {
+      b.addEventListener('click', () => testarVFX(b.dataset.vfx));
+    }
+    for (const b of document.querySelectorAll('[data-amb]')) {
+      b.addEventListener('click', () => {
+        estado.ambiente = b.dataset.amb;
+        marcarAtivo('[data-amb]', 'amb', estado.ambiente);
+      });
+    }
+
+    function aplicarCena(id) {
+      estado.cena = id;
+      marcarAtivo('[data-cena]', 'cena', id);
+      for (const o of propsVitrine) o.visible = id === 'vitrine';
+      arena.grupo.visible = id === 'arena';
+      entrada.grupo.visible = id === 'entrada';
+      chaoEntrada.visible = id === 'entrada';
+      if (id === 'vitrine') {
+        cena.fog.density = 0.145;
+        aplicarFaccao(estado.faccao);
+      } else {
+        cena.fog.density = id === 'arena' ? 0.04 : 0.035;
+        cena.background.setHex(0x07060c);
+        cena.fog.color.setHex(0x07060c);
+      }
+      if (id === 'entrada') {
+        entrada.fecharPortao();
+        setTimeout(() => entrada.abrirPortao(), 900);
+      }
+      aplicarPresetFoco(estado.foco);
+    }
+    for (const b of document.querySelectorAll('[data-cena]')) {
+      b.addEventListener('click', () => aplicarCena(b.dataset.cena));
+    }
+
     // Barra inferior do palco
-    document.getElementById('btnAcao').addEventListener('click', () => {
-      if (skinAtual) skinAtual.dispararAcao();
-    });
+    document.getElementById('btnAcao').addEventListener('click', dispararAcaoComVFX);
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Space') {
         e.preventDefault();
-        if (skinAtual) skinAtual.dispararAcao();
+        dispararAcaoComVFX();
       }
     });
 
@@ -783,6 +952,7 @@
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       ps1.resize(w, h);
+      fx.setEscala(ps1.getAltura());
     }
     window.addEventListener('resize', onResize);
     onResize();
@@ -807,6 +977,23 @@
       if (skinAtual) skinAtual.atualizar(dt, estado.andando);
       if (petAtual) petAtual.atualizar(dt, tempoTotal, estado.andando);
 
+      // Dungeon + VFX
+      if (arena.grupo.visible) {
+        arena.atualizar(dt, tempoTotal);
+        fx.chamas(arena.pontosFogo, dt);
+        fx.ambiente({ x: 0, z: 0 }, dt, 'dungeon', 9);
+      }
+      if (entrada.grupo.visible) {
+        entrada.atualizar(dt, tempoTotal);
+        fx.chamas(entrada.pontosFogo, dt, entrada.grupo.position);
+        fx.ambiente({ x: 0, z: 0 }, dt, 'noite', 8);
+        // Portão abre e fecha sozinho na vitrine
+        if (Math.floor(tempoTotal / 6) % 2 === 0) entrada.abrirPortao(); else entrada.fecharPortao();
+      }
+      if (estado.ambiente !== 'nenhum') fx.ambiente({ x: 0, z: 0 }, dt, estado.ambiente, 6);
+      fx.atualizar(dt);
+      ps1.tick(dt);
+
       anelRunico.rotation.z += dt * 0.45;
       for (const b of chamasBraseiro) {
         b.chama.scale.y = 0.85 + Math.sin(tempoTotal * 12 + b.fase) * 0.25;
@@ -818,6 +1005,8 @@
       camDist += (camDistAlvo - camDist) * Math.min(1, dt * 8);
       camAlvoYAtual += (camAlvoY - camAlvoYAtual) * Math.min(1, dt * 8);
       camAlvoXAtual += (camAlvoX - camAlvoXAtual) * Math.min(1, dt * 8);
+      // Névoa da vitrine acompanha o zoom (senão o Boss some no escuro)
+      if (estado.cena === 'vitrine') cena.fog.density = 0.47 / Math.max(3.25, camDist);
 
       camera.position.set(
         camAlvoXAtual + Math.sin(camYaw) * camDist,
