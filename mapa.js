@@ -8,18 +8,17 @@ import { matPS1, meshPS1 } from './ps1.js';
 import { criarPersonagem } from './personagens.js';
 import { criarPrefeito, criarSkin } from './skins3d.js';
 import { criarEntradaDungeon } from './dungeon3d.js';
+import { criarSistemaExpansao, expandirPontoIlha } from './expansao.js';
 
-const VIZINHOS_SOL = [
-  '@lucas_sol', '@bia.forja', '@pedro.mago', '@rafa_knights', '@gabi.ouro', '@diego_br',
-  '@matheus.v', '@ana_solaris', '@kaua_lote', '@thiago_esp', '@bruna_rp', '@vitor_99',
-  '@caio_war', '@lari.fire', '@joao_ferro', '@igor_pv', '@nina_sol', '@leo_trigo',
+const PREFIXOS_SIM = [
+  'lucas', 'bia', 'pedro', 'rafa', 'gabi', 'diego', 'matheus', 'ana', 'kaua', 'thiago',
+  'bruna', 'vitor', 'caio', 'lari', 'joao', 'igor', 'nina', 'leo', 'kauan', 'shiru',
+  'luan', 'sofia', 'enzo', 'yuri', 'clara', 'renan', 'bela', 'davi', 'leticia', 'heitor',
 ];
-
-const VIZINHOS_UMB = [
-  '@kauan_umbra', '@mago_lote', '@shiru_ps1', '@luan_dark', '@sofia.lua', '@enzo_arc',
-  '@yuri_necro', '@clara_ice', '@renan_xp', '@bela_umbra', '@davi_staff', '@leticia_m',
-  '@heitor_01', '@maya_rune', '@guilherme', '@tati_crow', '@arthur_v', '@nico_void',
-];
+function nomeSimulado(faccao, bairro, idx) {
+  const base = PREFIXOS_SIM[(idx + bairro * 7 + (faccao === 'umbra' ? 11 : 0)) % PREFIXOS_SIM.length];
+  return `@${base}_${(bairro - 1) * 24 + idx + 1}`;
+}
 
 // Helper: Telhado em 2 águas perfeito (dois planos/placas inclinadas + 2 frontões triangulares fechados!)
 function criarTelhadoDuasAguas(largura, profundidade, altura, matTelhado, matFrontao, matMadeira) {
@@ -184,11 +183,13 @@ export function criarMapaMuralha(opcoes = {}) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
     const m = meshPS1(geo, mat, metro, { castShadow: false });
+    m.userData.naoAgrupar = true;
     return m;
   }
-  grupo.add(criarMalhaSetores(posTopoSol, matGramaSol, 2.6));
-  grupo.add(criarMalhaSetores(posTopoUmb, matGramaUmb, 2.6));
-  grupo.add(criarMalhaSetores(posPenhasco, matPedraEscura, 1.8));
+  const meshTopoSol = criarMalhaSetores(posTopoSol, matGramaSol, 2.6);
+  const meshTopoUmb = criarMalhaSetores(posTopoUmb, matGramaUmb, 2.6);
+  const meshPenhasco = criarMalhaSetores(posPenhasco, matPedraEscura, 1.8);
+  grupo.add(meshTopoSol, meshTopoUmb, meshPenhasco);
 
   // Relevos orgânicos nas bordas (fora de lotes, escolas, fazendas, Prefeitura, Dungeon e baías)
   const MORROS_BORDA = [
@@ -221,6 +222,7 @@ export function criarMapaMuralha(opcoes = {}) {
     return hMax;
   }
 
+  const elementosBorda = [];
   for (let idxM = 0; idxM < MORROS_BORDA.length; idxM++) {
     const m = MORROS_BORDA[idxM];
     const segs = 8;
@@ -230,9 +232,9 @@ export function criarMapaMuralha(opcoes = {}) {
       const wob = 1 + Math.sin(ang * 3 + idxM) * 0.12;
       const rad = m.r * fR * wob;
       const k = 0.5 * (1 + Math.cos(Math.PI * Math.min(1, fR)));
-      return [m.x + Math.cos(ang) * rad, m.h * k - 0.06, m.z + Math.sin(ang) * rad];
+      return [Math.cos(ang) * rad, m.h * k - 0.06, Math.sin(ang) * rad];
     };
-    const pico = [m.x, m.h, m.z];
+    const pico = [0, m.h, 0];
     for (let s = 0; s < segs; s++) {
       const a0 = (s / segs) * Math.PI * 2;
       const a1 = ((s + 1) / segs) * Math.PI * 2;
@@ -245,7 +247,9 @@ export function criarMapaMuralha(opcoes = {}) {
     const geoM = new THREE.BufferGeometry();
     geoM.setAttribute('position', new THREE.Float32BufferAttribute(posM, 3));
     const meshM = meshPS1(geoM, m.x < 0 ? matGramaSol : matGramaUmb, 2.2, { castShadow: true });
+    meshM.position.set(m.x, 0, m.z);
     grupo.add(meshM);
+    elementosBorda.push({ obj: meshM, bx: m.x, bz: m.z });
 
     // Pequenos afloramentos de rocha na encosta do morro
     for (let k = 0; k < 2; k++) {
@@ -257,16 +261,17 @@ export function criarMapaMuralha(opcoes = {}) {
       rocha.scale.set(1.2, 0.7, 1.0);
       rocha.rotation.y = angR;
       grupo.add(rocha);
+      elementosBorda.push({ obj: rocha, bx: rx, bz: rz });
     }
   }
 
   // Água animada ao redor da ilha (y = -1.2) + espuma na borda costeira
   const matAguaMar = matPS1(0x1f82ad, 'ruido', { emissive: 0x0b3c58, emissiveIntensity: 0.48 });
-  const geoAgua = new THREE.PlaneGeometry(310, 310, 28, 28);
+  const geoAgua = new THREE.PlaneGeometry(760, 760, 34, 34);
   geoAgua.rotateX(-Math.PI / 2);
   const uvAgua = geoAgua.attributes.uv;
   for (let i = 0; i < uvAgua.count; i++) {
-    uvAgua.setXY(i, uvAgua.getX(i) * 44, uvAgua.getY(i) * 44);
+    uvAgua.setXY(i, uvAgua.getX(i) * 108, uvAgua.getY(i) * 108);
   }
   const planoAgua = new THREE.Mesh(geoAgua, matAguaMar);
   planoAgua.position.y = -1.2;
@@ -303,7 +308,37 @@ export function criarMapaMuralha(opcoes = {}) {
   });
   const espumaAnel = new THREE.Mesh(geoEspuma, matEspuma);
   espumaAnel.position.y = -1.14;
+  espumaAnel.userData.naoAgrupar = true;
   grupo.add(espumaAnel);
+
+  // Guarda as posições base de cada malha da ilha pra deformação suave na expansão
+  const malhasTerreno = [meshTopoSol, meshTopoUmb, meshPenhasco, espumaAnel].map((mesh) => {
+    const attr = mesh.geometry.attributes.position;
+    const baseXZ = new Float32Array(attr.count * 2);
+    for (let i = 0; i < attr.count; i++) {
+      baseXZ[i * 2] = attr.getX(i);
+      baseXZ[i * 2 + 1] = attr.getZ(i);
+    }
+    return { mesh, attr, baseXZ };
+  });
+
+  function aplicarExpansaoTerreno(fator) {
+    for (const item of malhasTerreno) {
+      const { mesh, attr, baseXZ } = item;
+      for (let i = 0; i < attr.count; i++) {
+        const [nx, nz] = expandirPontoIlha(baseXZ[i * 2], baseXZ[i * 2 + 1], fator);
+        attr.setX(i, nx);
+        attr.setZ(i, nz);
+      }
+      attr.needsUpdate = true;
+      mesh.geometry.computeBoundingSphere();
+    }
+    for (const b of elementosBorda) {
+      const [nx, nz] = expandirPontoIlha(b.bx, b.bz, fator);
+      b.obj.position.x = nx;
+      b.obj.position.z = nz;
+    }
+  }
 
   // 2 Píeres / Cais de madeira na baía sul (1 Solaris, 1 Umbra) + trilha de acesso
   function criarPierPorto(px, isSol) {
@@ -485,6 +520,7 @@ export function criarMapaMuralha(opcoes = {}) {
   });
   const solHaloOut = new THREE.Mesh(new THREE.SphereGeometry(9.6, 10, 8), solHaloOutMat);
   solGrupo.add(solCore, solHaloIn, solHaloOut);
+  solGrupo.scale.setScalar(1.65);
   grupo.add(solGrupo);
 
   // Lua 3D: esfera/icosaedro prateado-azulado emissivo + aura suave (sem névoa!)
@@ -510,6 +546,7 @@ export function criarMapaMuralha(opcoes = {}) {
   });
   const luaAuraOut = new THREE.Mesh(new THREE.SphereGeometry(7.6, 10, 8), luaAuraOutMat);
   luaGrupo.add(luaCore, luaAuraIn, luaAuraOut);
+  luaGrupo.scale.setScalar(1.65);
   luaGrupo.visible = false;
   grupo.add(luaGrupo);
 
@@ -546,7 +583,7 @@ export function criarMapaMuralha(opcoes = {}) {
     for (let i = 0; i < qtd; i++) {
       const theta = sr() * Math.PI * 2;
       const phi = Math.acos(0.08 + sr() * 0.90);
-      const rad = 112 + sr() * 16;
+      const rad = 230 + sr() * 35;
       posE[i * 3] = Math.sin(phi) * Math.cos(theta) * rad;
       posE[i * 3 + 1] = Math.cos(phi) * rad;
       posE[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * rad;
@@ -1225,6 +1262,7 @@ export function criarMapaMuralha(opcoes = {}) {
 
   const MAX_BAIRROS = 99;
   let bairroAtual = 1;
+  let populacaoSimulada = 0;
   let jogadorInfo = null; // { arroba, faccao, loteLocal, bairro, nivelCasa }
   let loteJogadorAtual = null;
 
@@ -1237,7 +1275,6 @@ export function criarMapaMuralha(opcoes = {}) {
   for (const faccao of ['solaris', 'umbra']) {
     const isSol = faccao === 'solaris';
     const lado = isSol ? -1 : 1;
-    const viz = isSol ? VIZINHOS_SOL : VIZINHOS_UMB;
     const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
 
     coordsLotes.forEach(([cx, cz], idx) => {
@@ -1254,9 +1291,10 @@ export function criarMapaMuralha(opcoes = {}) {
       hitbox.position.y = 1.6;
       root.add(hitbox);
 
-      const ocupadoInicial = idx < 16;
-      const donoInicial = ocupadoInicial ? viz[idx % viz.length] : null;
-      const nivelInicial = ocupadoInicial ? (idx < 3 ? 2 : 1) : 0;
+      // Reino começa zerado: todas as vagas livres (VAGA #) até jogadores ou simulação ocuparem!
+      const ocupadoInicial = false;
+      const donoInicial = null;
+      const nivelInicial = 0;
 
       const vagaGrupo = criarVaguinhaVisual();
       root.add(vagaGrupo);
@@ -1331,14 +1369,13 @@ export function criarMapaMuralha(opcoes = {}) {
     });
   }
 
-  function aplicarBairroNosLotes(animarJogador = false) {
+  function aplicarBairroNosLotes(animarJogador = false, animarSim = false) {
     const total = coordsLotes.length;
+    const qtdSimPorLado = populacaoSimulada > 0 ? Math.min(total, Math.ceil(populacaoSimulada / 2)) : 0;
     loteJogadorAtual = null;
 
     for (const l of lotes) {
       const idx = l.loteLocal;
-      const isSol = l.faccao === 'solaris';
-      const viz = isSol ? VIZINHOS_SOL : VIZINHOS_UMB;
       l.bairro = bairroAtual;
       l.numeroGlobal = (bairroAtual - 1) * total + idx + 1;
 
@@ -1359,19 +1396,19 @@ export function criarMapaMuralha(opcoes = {}) {
         l.reconstruirVisual(animarJogador && eraNovo);
       } else {
         l.ehJogador = false;
-        if (bairroAtual === 1) {
-          const ocupado = idx < 16;
-          l.ocupado = ocupado;
-          l.dono = ocupado ? viz[idx % viz.length] : null;
-          l.nivelCasa = ocupado ? (idx < 3 ? 2 : 1) : 0;
+        if (qtdSimPorLado > 0 && idx < qtdSimPorLado) {
+          const eraNovo = !l.ocupado;
+          const semente = bairroAtual * 37 + idx * 13 + (l.faccao === 'solaris' ? 5 : 11);
+          l.ocupado = true;
+          l.dono = nomeSimulado(l.faccao, bairroAtual, idx);
+          l.nivelCasa = semente % 9 === 0 ? 3 : (semente % 4 === 0 ? 2 : 1);
+          l.reconstruirVisual(animarSim && eraNovo);
         } else {
-          const semente = bairroAtual * 37 + idx * 13 + (isSol ? 5 : 11);
-          const ocupado = bairroAtual <= 4 ? (semente % 3 !== 0) : (semente % 2 === 0);
-          l.ocupado = ocupado;
-          l.dono = ocupado ? viz[(idx + bairroAtual * 5) % viz.length] : null;
-          l.nivelCasa = ocupado ? (semente % 7 === 0 ? 2 : 1) : 0;
+          l.ocupado = false;
+          l.dono = null;
+          l.nivelCasa = 0;
+          l.reconstruirVisual(false);
         }
-        l.reconstruirVisual(false);
       }
     }
 
@@ -1539,9 +1576,10 @@ export function criarMapaMuralha(opcoes = {}) {
     deco.position.set(x, alturaRelevo(x, z) + 0.22, z);
     deco.scale.y = 0.65;
     grupo.add(deco);
+    elementosBorda.push({ obj: deco, bx: x, bz: z });
   }
 
-  function criarArvorePinheiro(x, z, esc) {
+  function criarArvorePinheiro(x, z, esc, moverComIlha = true) {
     const y = Math.max(0, alturaRelevo(x, z) - 0.08);
     const a = new THREE.Group();
     a.position.set(x, y, z);
@@ -1555,7 +1593,9 @@ export function criarMapaMuralha(opcoes = {}) {
     c2.position.y = 3.5;
     a.add(tr, c1, c2);
     grupo.add(a);
-    return { group: a, x, y, z, sway: 0, swayDirX: 0, swayDirZ: 0 };
+    const ent = { group: a, x, y, z, sway: 0, swayDirX: 0, swayDirZ: 0 };
+    if (moverComIlha) elementosBorda.push({ obj: a, bx: x, bz: z });
+    return ent;
   }
 
   const arvoresCand = { solaris: [], umbra: [] };
@@ -1570,8 +1610,9 @@ export function criarMapaMuralha(opcoes = {}) {
     if (Math.abs(x) < 3.4) continue;
     if (Math.hypot(Math.abs(x) - 29.5, z - 10.5) < 3.6) continue;
 
-    const arv = criarArvorePinheiro(x, z, 1.05 + r() * 1.15);
-    if (alturaRelevo(x, z) < 0.85 && Math.hypot(x, z) < 37.5 && Math.abs(x) > 28.5 && z < -5.5) {
+    const pertoLenhador = alturaRelevo(x, z) < 0.85 && Math.hypot(x, z) < 37.5 && Math.abs(x) > 28.5 && z < -5.5;
+    const arv = criarArvorePinheiro(x, z, 1.05 + r() * 1.15, !pertoLenhador);
+    if (pertoLenhador) {
       arvoresCand[x < 0 ? 'solaris' : 'umbra'].push(arv);
     }
   }
@@ -1590,7 +1631,7 @@ export function criarMapaMuralha(opcoes = {}) {
     for (const [ex, ez] of extras) {
       if (arvoresLenhador[faccao].length >= 3) break;
       if (arvoresLenhador[faccao].some((t) => Math.hypot(t.x - ex, t.z - ez) < 2.4)) continue;
-      arvoresLenhador[faccao].push(criarArvorePinheiro(ex, ez, 1.25));
+      arvoresLenhador[faccao].push(criarArvorePinheiro(ex, ez, 1.25, false));
     }
   }
 
@@ -1639,16 +1680,20 @@ export function criarMapaMuralha(opcoes = {}) {
     const lado = isSol ? -1 : 1;
     const lotesFac = lotes.filter((l) => l.faccao === faccao && l.ocupado);
     const loteCasa = lotesFac[idx % Math.max(1, lotesFac.length)] || { x: lado * 15.6, z: -3.6 };
-    const trabalho = TRABALHOS_NPC[idx % TRABALHOS_NPC.length];
+    const trabalho = idx === 0 ? 'guarda' : TRABALHOS_NPC[(idx - 1) % TRABALHOS_NPC.length];
 
-    const zInicial = portaCasaZ(loteCasa);
-    pers.root.position.set(loteCasa.x, 0, zInicial);
+    const zInicial = idx === 0 ? (-2.5 + (isSol ? 0 : 1.5)) : portaCasaZ(loteCasa);
+    const xInicial = idx === 0 ? (lado * 4.0) : loteCasa.x;
+    pers.root.position.set(xInicial, 0, zInicial);
     const marcador = registrarMarcador(
       `npc_${faccao}_${idx}`,
-      '📚',
-      new THREE.Vector3(loteCasa.x, 1.95, zInicial),
+      idx === 0 ? '🛡' : '📚',
+      new THREE.Vector3(xInicial, 1.95, zInicial),
       'bolha_npc'
     );
+    const ativoInicial = idx === 0;
+    pers.root.visible = ativoInicial;
+    marcador.ativo = ativoInicial;
     unidades.push({
       pers,
       faccao,
@@ -1656,6 +1701,7 @@ export function criarMapaMuralha(opcoes = {}) {
       loteCasa,
       marcador,
       idx,
+      ativo: ativoInicial,
       fase: idx * 1.3,
       acaoCd: 0.6 + (idx % 4) * 0.45,
       vfxPendente: null,
@@ -1665,6 +1711,24 @@ export function criarMapaMuralha(opcoes = {}) {
 
   for (let i = 0; i < 10; i++) criarMoradorMapa('solaris', i);
   for (let i = 0; i < 10; i++) criarMoradorMapa('umbra', i);
+
+  function atualizarVisibilidadeNPCs() {
+    const ativosPorLado = populacaoSimulada <= 0
+      ? 1
+      : Math.min(10, Math.max(2, Math.round(2 + (populacaoSimulada / 100) * 3)));
+    for (const u of unidades) {
+      const ativo = u.idx < ativosPorLado;
+      u.ativo = ativo;
+      u.pers.root.visible = ativo;
+      u.marcador.ativo = ativo;
+      if (ativo && u.idx > 0) {
+        const lotesFac = lotes.filter((l) => l.faccao === u.faccao && l.ocupado);
+        if (lotesFac.length > 0) {
+          u.loteCasa = lotesFac[u.idx % lotesFac.length];
+        }
+      }
+    }
+  }
 
   // Personagem real do jogador no Mapa + marcador nítido sobre a cabeça
   const marcadorBonecoJogador = registrarMarcador('boneco_jogador', '@yngxan · 📚 Escola', new THREE.Vector3(0, 2.0, 0), 'boneco_sol');
@@ -2074,11 +2138,12 @@ export function criarMapaMuralha(opcoes = {}) {
 
   // ===== CICLO DIA / TARDE / NOITE COM TRANSIÇÃO SUAVE =====
   const C = (h) => new THREE.Color(h);
+  let fatorTerrenoAplicado = 1.0;
   function posAstro(ang, alvo) {
     return alvo.set(
-      Math.cos(ang) * 86,
-      Math.sin(ang) * 56,
-      -66 - Math.abs(Math.sin(ang)) * 18
+      Math.cos(ang) * 155,
+      Math.sin(ang) * 98,
+      -128 - Math.abs(Math.sin(ang)) * 28
     );
   }
   const PRESETS_LUZ = {
@@ -2149,16 +2214,17 @@ export function criarMapaMuralha(opcoes = {}) {
     luzLuaNoite.shadow.autoUpdate = L.lua > 0.02;
     matJanela.emissiveIntensity = L.janela;
     for (const l of luzesFogo) l.intensity = L.fogo;
+    const kFog = 1 + Math.max(0, fatorTerrenoAplicado - 1) * 0.95;
     const alvoCena = cenaVinculada;
     if (alvoCena && grupo.visible) {
       alvoCena.background.copy(L.ceu);
       if (alvoCena.fog) {
         alvoCena.fog.color.copy(L.nevoa);
-        alvoCena.fog.near = L.perto;
-        alvoCena.fog.far = L.longe;
+        alvoCena.fog.near = L.perto * kFog;
+        alvoCena.fog.far = L.longe * kFog;
       }
     }
-    if (vfx) vfx.setNevoa(L.perto * 0.6, L.longe);
+    if (vfx) vfx.setNevoa(L.perto * 0.6 * kFog, L.longe * kFog);
   }
 
   function interpolarLuz(k) {
@@ -2411,8 +2477,52 @@ export function criarMapaMuralha(opcoes = {}) {
     vfx.orbeDourado({ x: 0, y: 11.75, z: 0 }, dt);
   }
 
+  const expansao = criarSistemaExpansao(grupo, {
+    matCalcada,
+    matTerra,
+    matPedra,
+    matPedraClara,
+    matPedraEscura,
+    matReboco,
+    matMadeira,
+    matMadeiraEscura,
+    matJanela,
+    matOuro,
+  });
+
+  function simularPopulacao(qtd) {
+    const alvo = Math.max(0, Math.min(1200, Math.round(Number(qtd) || 0)));
+    const cresceu = alvo > populacaoSimulada;
+    populacaoSimulada = alvo;
+    expansao.definirPopulacao(alvo, false);
+    aplicarBairroNosLotes(false, cresceu);
+    atualizarVisibilidadeNPCs();
+    return {
+      populacao: populacaoSimulada,
+      fator: expansao.getFatorAlvo(),
+      raio: getRaioExpansao(),
+    };
+  }
+
+  function getPopulacaoSimulada() {
+    return populacaoSimulada;
+  }
+
+  function getFatorExpansao() {
+    return Math.max(expansao.getFatorAtual(), expansao.getFatorAlvo());
+  }
+
+  function getRaioExpansao() {
+    return 46 * getFatorExpansao();
+  }
+
   function atualizar(dt, t, foco) {
     tempoCeu = t;
+    const resExp = expansao.atualizar(dt, estado.muralhaCaida);
+    if (resExp.mudou || Math.abs(resExp.fatorAtual - fatorTerrenoAplicado) > 0.0005) {
+      fatorTerrenoAplicado = resExp.fatorAtual;
+      aplicarExpansaoTerreno(fatorTerrenoAplicado);
+    }
     // Transição suave de luz (constante de tempo ~0.9s → quase completa em ~3s)
     interpolarLuz(1 - Math.exp(-dt / 0.9));
     aplicarLuz();
@@ -2524,6 +2634,7 @@ export function criarMapaMuralha(opcoes = {}) {
     if (estado.emGuerra) {
       estado.guerraT -= dt;
       for (const u of unidades) {
+        if (!u.ativo) continue;
         const alvoX = u.faccao === 'solaris' ? -2.8 : 2.8;
         moverPersonagemRotina(u, {
           x: alvoX,
@@ -2611,6 +2722,7 @@ export function criarMapaMuralha(opcoes = {}) {
       }
 
       for (const u of unidades) {
+        if (!u.ativo) continue;
         const alvo = getAlvoRotina(u.faccao, u.trabalho, estado.faseRotina, u.idx, u.loteCasa, t, true);
         moverPersonagemRotina(u, alvo, dt, 3.4, 2.0 + (u.idx % 3) * 0.4, t);
         const p = u.pers.root.position;
@@ -2666,6 +2778,10 @@ export function criarMapaMuralha(opcoes = {}) {
     setPrefeitoFalando,
     iniciarGuerra,
     aplicarResultadoGuerra,
+    simularPopulacao,
+    getPopulacaoSimulada,
+    getFatorExpansao,
+    getRaioExpansao,
     entradaDungeon,
     posDungeon,
     atualizar,

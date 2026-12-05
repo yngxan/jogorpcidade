@@ -23,25 +23,25 @@ _(ainda não descrito: o que cada parte faz e onde mexer para cada tarefa)_
 graph LR
   P0["."]
   P1["vendor"]
-  P0 -->|10| P1
+  P0 -->|11| P1
 ```
 
 ## Centros (módulos mais usados)
-- `vendor/three.module.min.js` ← usado por 10
-- `ps1.js` ← usado por 7
+- `vendor/three.module.min.js` ← usado por 11
+- `ps1.js` ← usado por 8
+- `personagens.js` ← usado por 2
+- `vfx.js` ← usado por 2
 - `skins3d.js` ← usado por 2
 - `dungeon3d.js` ← usado por 2
-- `vfx.js` ← usado por 2
-- `personagens.js` ← usado por 2
-- `lotes3d.js` ← usado por 1
-- `audio.js` ← usado por 1
-- `missoes.js` ← usado por 1
-- `quarto.js` ← usado por 1
-- `economia.js` ← usado por 1
 - `net.js` ← usado por 1
+- `missoes.js` ← usado por 1
+- `economia.js` ← usado por 1
 - `chat.js` ← usado por 1
-- `vfx3d.js` ← usado por 1
 - `mapa.js` ← usado por 1
+- `vfx3d.js` ← usado por 1
+- `quarto.js` ← usado por 1
+- `audio.js` ← usado por 1
+- `lotes3d.js` ← usado por 1
 
 ## Arquivos
 ### `./`
@@ -50,14 +50,15 @@ graph LR
 - **chat.js** · 257 linhas · funções: formatarHoraAgora, normalizarMsg, criarChat · usado por 1
 - **dungeon3d.js** · 550 linhas · funções: criarMateriais, criarCaveira, criarTocha, criarBraseiro, animarFogo, criarPedregulho, geradorAleatorio, criarEntradaDungeon, criarArenaDungeon · usa: ps1.js, three.module.min.js · usado por 2
 - **economia.js** · 830 linhas · funções: getObrasLocal, setObrasLocal, energiaMaxPorNivel, normalizarLoteLocal, normalizarBairro, hashArroba, criarMoradorEstado, desenharCarteiraCanvas, quebrarLinhasCanvas, gerarCardStories, baixarCardStories · usado por 1
-- **index.html** · 1505 linhas
+- **expansao.js** · 675 linhas · funções: distAng, fatorBaiaIlha, raioIlhaBase, calcFatorExpansao, expandirPontoIlha, estaNoPlatoExpandido, minFatorParaPonto, mesclarGeometrias, criarGeoTelhado2Aguas, hashDet, pontoBloqueadoPorMarco, criarSistemaExpansao · usa: ps1.js, three.module.min.js · usado por 1
+- **index.html** · 1515 linhas
 - **lotes3d.js** · 246 linhas · funções: chaveGeometria, chaveMaterial, podeAgrupar, criarLotes3D · usa: three.module.min.js · usado por 1
-- **main.js** · 4503 linhas · funções: tremer, paraTela, ondaEm, eventoVisual, aplicarModoTela, vfxAtual, avatarAtivo, posEfeito, acaoAvatar, setSeguirBoneco, sincronizarBotoesDemoFase, sincronizarBonecoMapa, atualizarBotaoSom, sincronizarMusicaContexto … (+95) · usa: audio.js, chat.js, dungeon3d.js, economia.js, lotes3d.js, mapa.js, missoes.js, net.js, personagens.js, ps1.js, quarto.js, skins3d.js, three.module.min.js, vfx.js, vfx3d.js
-- **mapa.js** · 2674 linhas · funções: criarTelhadoDuasAguas, criarMapaMuralha · usa: dungeon3d.js, personagens.js, ps1.js, skins3d.js, three.module.min.js · usado por 1
+- **main.js** · 4557 linhas · funções: tremer, paraTela, ondaEm, eventoVisual, aplicarModoTela, vfxAtual, avatarAtivo, posEfeito, acaoAvatar, setSeguirBoneco, sincronizarBotoesDemoFase, sincronizarBonecoMapa, atualizarBotaoSom, sincronizarMusicaContexto … (+98) · usa: audio.js, chat.js, dungeon3d.js, economia.js, lotes3d.js, mapa.js, missoes.js, net.js, personagens.js, ps1.js, quarto.js, skins3d.js, three.module.min.js, vfx.js, vfx3d.js
+- **mapa.js** · 2790 linhas · funções: nomeSimulado, criarTelhadoDuasAguas, criarMapaMuralha · usa: dungeon3d.js, expansao.js, personagens.js, ps1.js, skins3d.js, three.module.min.js · usado por 1
 - **missoes.js** · 161 linhas · funções: dataHojeLocal, criarEstadoVazio, criarMissoesDiarias · usado por 1
 - **net.js** · 497 linhas · funções: normalizarUrlWS, resolverUrlWS, empacotarJogador, criarClienteRede · usado por 1
 - **personagens.js** · 1472 linhas · funções: criarTexturaOlhoAnime, criarMaterialOlhoAnime, criarParticulasMagia, criarMecha, criarPersonagem · usa: ps1.js, three.module.min.js · usado por 2
-- **ps1.js** · 798 linhas · funções: rnd, criarGrade, fbm, texCanvas, pxRGB, px, getTextura, uvCaixa, matPS1, meshPS1, criarPipelinePS1 · usa: three.module.min.js · usado por 7
+- **ps1.js** · 798 linhas · funções: rnd, criarGrade, fbm, texCanvas, pxRGB, px, getTextura, uvCaixa, matPS1, meshPS1, criarPipelinePS1 · usa: three.module.min.js · usado por 8
 - **quarto.js** · 840 linhas · funções: criarQuartoDarkFantasy, criarEscritorioPrefeito · usa: ps1.js, three.module.min.js · usado por 1
 - **server.mjs** · 878 linhas · funções: normalizarArroba, hashFaccaoPadrao, formatarHoraAgora, sanitizarPos, sanitizarAvatar, normalizarMorador, normalizarChatMsg, normalizarBoss, normalizarObras, normalizarPlacar, normalizarGuerra, carregarEstadoDisco, escreverEstadoAtomicoSync, escreverEstadoAtomicoAsync … (+9) · usa: ws-nativo.mjs
 - **skins3d.js** · 4735 linhas · funções: getPaleta, criarSombra, criarChapeuMago, criarElmoGuerreiro, construirCranioPS1, criarControleEquipamento, criarSkinEsqueleto, criarSkinEspectro, criarSkinCavaleiroAbissal, criarSkinTemplarioSolaris, criarTexOlhoPrefeito, criarMatOlhoPrefeito, criarPrefeito, sortearSemRepetir … (+5) · usa: ps1.js, three.module.min.js · usado por 2
@@ -72,5 +73,5 @@ graph LR
 
 ### `vendor/`
 - **three.core.js** · 0 linhas
-- **three.module.min.js** · 0 linhas · usado por 10
+- **three.module.min.js** · 0 linhas · usado por 11
 

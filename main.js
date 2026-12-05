@@ -28,7 +28,7 @@ const cena = new THREE.Scene();
 cena.background = new THREE.Color(0x6ea6dc);
 cena.fog = new THREE.Fog(0x8ec0e8, 62, 175);
 
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 340);
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 520);
 
 const luzAmb = new THREE.HemisphereLight(0xaad0ff, 0x423526, 0.85);
 cena.add(luzAmb);
@@ -439,8 +439,30 @@ function sincronizarRede(opcoes = {}) {
   net.enviarEstado(snapshotRede(), opcoes);
 }
 
+function maxCamDistMapa() {
+  const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 46;
+  return 58.0 + Math.max(0, (raio - 46) / 71.3) * 58.0;
+}
+
+function maxCamPanMapa() {
+  const f = mapa.getFatorExpansao ? mapa.getFatorExpansao() : 1.0;
+  return {
+    x: 42 * f,
+    zMin: -36 * (1 + (f - 1) * 1.15),
+    zMax: 36 * (1 + (f - 1) * 0.65),
+  };
+}
+
 function atualizarPlacarTopo(st = net.status()) {
   if (!placarSolEl || !placarUmbEl) return;
+  const popSim = mapa.getPopulacaoSimulada ? mapa.getPopulacaoSimulada() : 0;
+  if (popSim > 0) {
+    const solPop = Math.floor(popSim / 2);
+    const umbPop = Math.ceil(popSim / 2);
+    placarSolEl.textContent = `SOLARIS · ${solPop.toLocaleString('pt-BR')} mor.`;
+    placarUmbEl.textContent = `UMBRA · ${umbPop.toLocaleString('pt-BR')} mor.`;
+    return;
+  }
   if (st.estado === 'online' && st.placar) {
     const lista = st.online || [];
     const solOn = lista.filter((j) => j.faccao !== 'umbra').length;
@@ -450,8 +472,8 @@ function atualizarPlacarTopo(st = net.status()) {
   } else {
     const e = morador.estado;
     const ptsCla = e.pontosCla || 0;
-    placarSolEl.textContent = `SOLARIS · ${(62427 + (e.faccao === 'solaris' ? ptsCla : 0)).toLocaleString('pt-BR')}`;
-    placarUmbEl.textContent = `UMBRA · ${(58106 + (e.faccao === 'umbra' ? ptsCla : 0)).toLocaleString('pt-BR')}`;
+    placarSolEl.textContent = `SOLARIS · ${(e.faccao === 'solaris' ? ptsCla : 0).toLocaleString('pt-BR')}`;
+    placarUmbEl.textContent = `UMBRA · ${(e.faccao === 'umbra' ? ptsCla : 0).toLocaleString('pt-BR')}`;
   }
 }
 
@@ -3491,6 +3513,35 @@ document.getElementById('demo-prefeito')?.addEventListener('click', () => {
 });
 document.getElementById('demo-reiniciar-tutorial')?.addEventListener('click', () => { sfx.clique(); reiniciarTutorial(); });
 
+const demoPopInfoEl = document.getElementById('demo-pop-info');
+function aplicarSimulacaoIlhaDemo(qtd) {
+  sfx.clique();
+  if (tela !== 'mapa') abrirTela('mapa');
+  setSeguirBoneco(false);
+  mapa.simularPopulacao(qtd);
+  document.querySelectorAll('[data-pop]').forEach((b) => {
+    b.classList.toggle('ativo', Number(b.dataset.pop) === qtd);
+  });
+  if (demoPopInfoEl) {
+    demoPopInfoEl.textContent = `${qtd.toLocaleString('pt-BR')} players`;
+  }
+  if (qtd >= 1000) {
+    vooAlvo = { x: 0, y: 1.5, z: -26, dist: 112, pitch: 0.62 };
+  } else if (qtd >= 500) {
+    vooAlvo = { x: 0, y: 1.5, z: -18, dist: 84, pitch: 0.56 };
+  } else if (qtd >= 100) {
+    vooAlvo = { x: 0, y: 1.4, z: -8, dist: 56, pitch: 0.52 };
+  } else {
+    vooAlvo = { x: 0, y: 1.2, z: 0, dist: 28, pitch: 0.50 };
+  }
+  atualizarPlacarTopo();
+  atualizarHudGeral();
+}
+document.getElementById('demo-pop-0')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(0));
+document.getElementById('demo-pop-100')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(100));
+document.getElementById('demo-pop-500')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(500));
+document.getElementById('demo-pop-1000')?.addEventListener('click', () => aplicarSimulacaoIlhaDemo(1000));
+
 // ============================================================
 // CONTROLES DE CÂMERA + MULTI-TOUCH + RAYCASTER DE CLIQUE
 // ============================================================
@@ -3631,12 +3682,13 @@ canvas.addEventListener('pointermove', (e) => {
         vooAlvo = null;
         const escala = camDist * 0.0018;
         const dir = projetarNoPlanoCamera(-dx * escala, -dy * escala);
-        camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + dir.x, -42, 42);
-        camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + dir.z, -36, 36);
+        const lim = maxCamPanMapa();
+        camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + dir.x, -lim.x, lim.x);
+        camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + dir.z, lim.zMin, lim.zMax);
       } else if (ponteirosAtivos.size >= 2) {
         const g = dadosPinca();
         if (pincaDistAnt != null && g.dist > 1) {
-          camDist = THREE.MathUtils.clamp(camDist * (pincaDistAnt / g.dist), 3.5, 58.0);
+          camDist = THREE.MathUtils.clamp(camDist * (pincaDistAnt / g.dist), 3.5, maxCamDistMapa());
           let dAng = g.ang - pincaAngAnt;
           while (dAng > Math.PI) dAng -= Math.PI * 2;
           while (dAng < -Math.PI) dAng += Math.PI * 2;
@@ -3688,8 +3740,9 @@ canvas.addEventListener('pointermove', (e) => {
   if (paneando && tela === 'mapa') {
     const escala = camDist * 0.0015;
     const dir = projetarNoPlanoCamera(-dx * escala, -dy * escala);
-    camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + dir.x, -42, 42);
-    camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + dir.z, -36, 36);
+    const lim = maxCamPanMapa();
+    camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + dir.x, -lim.x, lim.x);
+    camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + dir.z, lim.zMin, lim.zMax);
     return;
   }
   camYaw -= dx * 0.008;
@@ -3749,7 +3802,7 @@ canvas.addEventListener('wheel', (e) => {
   vooAlvo = null;
   seguirZoomAlvo = null;
   const minD = tela === 'mapa' ? 3.5 : (tela === 'dungeon' ? 6.5 : 1.7);
-  const maxD = tela === 'mapa' ? 58.0 : (tela === 'dungeon' ? 17.5 : 4.8);
+  const maxD = tela === 'mapa' ? maxCamDistMapa() : (tela === 'dungeon' ? 17.5 : 4.8);
   const fator = tela === 'mapa' ? 0.012 : (tela === 'dungeon' ? 0.008 : 0.002);
   camDist = Math.max(minD, Math.min(maxD, camDist + e.deltaY * fator));
 }, { passive: false });
@@ -4171,8 +4224,9 @@ function loop(agora) {
     velCamMapa.x += (vx - velCamMapa.x) * suave(acel, dt);
     velCamMapa.y += (vz - velCamMapa.y) * suave(acel, dt);
     if (Math.hypot(velCamMapa.x, velCamMapa.y) > 0.02) {
-      camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + velCamMapa.x * dt, -42, 42);
-      camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + velCamMapa.y * dt, -36, 36);
+      const lim = maxCamPanMapa();
+      camAlvo.x = THREE.MathUtils.clamp(camAlvo.x + velCamMapa.x * dt, -lim.x, lim.x);
+      camAlvo.z = THREE.MathUtils.clamp(camAlvo.z + velCamMapa.y * dt, lim.zMin, lim.zMax);
     }
     if (mx !== 0 || mz !== 0) {
       // (já andou acima)
