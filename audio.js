@@ -1089,4 +1089,53 @@ export const sfx = {
       });
     }
   },
+
+  // --- PASSO 3 (FASE D): CAÇA NA FLORESTA, ONDA LIMPA, DRAGÃO & ARENA PVP ---
+  cacaMob() {
+    const p = pitchVar(0.06);
+    // Golpe rápido de caça
+    noiseEnv(0.08, { tipo: 'bandpass', freqIni: 2400 * p, freqFim: 520 * p, q: 1.5, vol: 0.22 });
+    oscEnv(240 * p, 82 * p, 0.065, { wave: 'triangle', vol: 0.2 });
+    // Drop / moeda selvagem gostosa logo após o abate
+    oscEnv(880 * p, 880 * p, 0.065, { wave: 'square', vol: 0.11, delay: 0.08, cutoff: 4200 });
+    oscEnv(1174.66 * p, 1174.66 * p, 0.2, { wave: 'triangle', vol: 0.14, delay: 0.135, eco: true });
+    oscEnv(2349.32 * p, 2349.32 * p, 0.12, { wave: 'sine', vol: 0.07, delay: 0.14, eco: true });
+  },
+
+  ondaLimpa() {
+    const p = pitchVar(0.025);
+    // Deslizar rúnico do portão abrindo
+    noiseEnv(0.24, { tipo: 'lowpass', freqIni: 360 * p, freqFim: 110, q: 1.1, vol: 0.18 });
+    // Acorde ascendente cristalino de portão rúnico
+    const notas = [293.66, 369.99, 440.0, 554.37, 659.25, 739.99];
+    notas.forEach((f, idx) => {
+      oscEnv(f * p, f * p, 0.28, { wave: 'triangle', vol: 0.12, delay: idx * 0.042, eco: true });
+      if (idx >= 3) {
+        oscEnv(f * 2 * p, f * 2 * p, 0.22, { wave: 'sine', vol: 0.06, delay: idx * 0.042, eco: true });
+      }
+    });
+  },
+
+  bossDragao() {
+    const p = pitchVar(0.03);
+    // Rugido grave/épico de dragão/grifo (Aurelion & Malakor)
+    oscEnv(132 * p, 58 * p, 0.82, { wave: 'sawtooth', vol: 0.2, cutoff: 1400, eco: true });
+    oscEnv(138 * p, 61 * p, 0.82, { wave: 'sawtooth', vol: 0.17, delay: 0.02, cutoff: 1100, eco: true });
+    oscEnv(68 * p, 34 * p, 0.78, { wave: 'triangle', vol: 0.28 });
+    noiseEnv(0.76, { tipo: 'bandpass', freqIni: 1050 * p, freqFim: 240 * p, q: 1.3, vol: 0.26, delay: 0.04, eco: true });
+    // Grito agudo final de asa/chama
+    oscEnv(420 * p, 195 * p, 0.34, { wave: 'square', vol: 0.09, delay: 0.12, cutoff: 2100, eco: true });
+  },
+
+  gongoPvp() {
+    const p = pitchVar(0.02);
+    // Batida inicial da baqueta no bronze
+    noiseEnv(0.055, { tipo: 'bandpass', freqIni: 1900 * p, freqFim: 620 * p, q: 1.6, vol: 0.24 });
+    // Gongo metálico épico ressonante
+    oscEnv(98.0 * p, 96.8 * p, 1.15, { wave: 'triangle', vol: 0.28, eco: true });
+    oscEnv(196.0 * p, 194.5 * p, 0.98, { wave: 'sine', vol: 0.16, eco: true });
+    oscEnv(293.66 * p, 291.5 * p, 0.85, { wave: 'triangle', vol: 0.12, eco: true });
+    oscEnv(415.3 * p, 412.0 * p, 0.72, { wave: 'sine', vol: 0.1, eco: true });
+    oscEnv(562.0 * p, 558.0 * p, 0.55, { wave: 'sine', vol: 0.075, eco: true });
+  },
 };

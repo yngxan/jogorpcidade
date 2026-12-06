@@ -4,6 +4,7 @@ import { criarPersonagem } from './personagens.js';
 import { criarQuartoDarkFantasy, criarEscritorioPrefeito } from './quarto.js';
 import { criarMapaMuralha } from './mapa.js';
 import { criarSkin, criarPet, criarBossLich, criarBossAranha } from './skins3d.js';
+import { criarBossVoador, criarMobDungeon } from './combateMundo.js';
 import { criarArenaDungeon } from './dungeon3d.js';
 import { criarVFX3D } from './vfx3d.js';
 import {
@@ -95,6 +96,24 @@ bossAranha.root.position.copy(arenaDungeon.centroBoss);
 bossAranha.root.rotation.y = 0;
 bossAranha.root.visible = false;
 grupoDungeon.add(bossAranha.root);
+
+const bossAurelion = criarBossVoador('aurelion');
+bossAurelion.root.position.set(arenaDungeon.centroBoss.x, arenaDungeon.centroBoss.y + 2.4, arenaDungeon.centroBoss.z);
+bossAurelion.root.rotation.y = 0;
+bossAurelion.root.scale.setScalar(0.82);
+bossAurelion.root.visible = false;
+grupoDungeon.add(bossAurelion.root);
+
+const bossMalakor = criarBossVoador('malakor');
+bossMalakor.root.position.set(arenaDungeon.centroBoss.x, arenaDungeon.centroBoss.y + 2.4, arenaDungeon.centroBoss.z);
+bossMalakor.root.rotation.y = 0;
+bossMalakor.root.scale.setScalar(0.82);
+bossMalakor.root.visible = false;
+grupoDungeon.add(bossMalakor.root);
+
+const grupoOndaMobs = new THREE.Group();
+grupoDungeon.add(grupoOndaMobs);
+let mobsOndaAtivos = [];
 
 const escudoVisual = new THREE.Group();
 const escudoAnel = new THREE.Mesh(
@@ -267,6 +286,7 @@ const barraQuarto = document.getElementById('barra-quarto');
 const barraDungeon = document.getElementById('barra-dungeon');
 const dungeonHudTopo = document.getElementById('dungeon-hud-topo');
 const dungBossNome = document.getElementById('dung-boss-nome');
+const dungOndaBadge = document.getElementById('dung-onda-badge');
 const dungTimerEl = document.getElementById('dung-timer');
 const dungHpFill = document.getElementById('dung-hp-fill');
 const dungHpTxt = document.getElementById('dung-hp-txt');
@@ -357,12 +377,26 @@ window.addEventListener('reinos:dungeon', (e) => {
     sfx.derrota();
   } else if (tipo === 'trocar_boss') {
     if (boss === 'aranha') sfx.bossAranha();
+    else if (boss === 'aurelion' || boss === 'malakor') sfx.bossDragao();
     else sfx.bossLich();
+  } else if (tipo === 'onda_limpa') {
+    sfx.ondaLimpa();
   } else if (tipo === 'teia') {
     sfx.teia();
   } else if (tipo === 'veneno') {
     sfx.veneno();
   }
+});
+
+window.addEventListener('reinos:caca', () => {
+  sfx.cacaMob();
+});
+
+window.addEventListener('reinos:pvp', (e) => {
+  const tipo = e.detail?.tipo;
+  if (tipo === 'inicio') sfx.gongoPvp();
+  else if (tipo === 'vitoria') sfx.vitoriaBoss();
+  else if (tipo === 'derrota') sfx.derrota();
 });
 
 window.addEventListener('reinos:rotina', (e) => {
@@ -603,11 +637,11 @@ net.onEvento((ev) => {
     return;
   }
   if (ev.tipo === 'boss_estado' && ev.boss) {
-    if (combateDungeon.andar === 1) sincronizarBossRemoto(ev);
+    if (combateDungeon.andar === 1 && combateDungeon.ondaAtual === 3) sincronizarBossRemoto(ev);
     return;
   }
   if (ev.tipo === 'boss_derrotado' && ev.boss) {
-    if (combateDungeon.andar === 1) {
+    if (combateDungeon.andar === 1 && combateDungeon.ondaAtual === 3) {
       derrotarBossDungeon(ev.skill || 'corte', ev.dano || 0, {
         matador: ev.matador,
         faccao: ev.faccao,
@@ -2123,6 +2157,8 @@ const BOSSES_DUNGEON = {
     xp: 80,
     pontos: 50,
     corFlash: 0x9a5cff,
+    escalaBase: 1,
+    voador: false,
   },
   2: {
     andar: 2,
@@ -2134,6 +2170,34 @@ const BOSSES_DUNGEON = {
     xp: 160,
     pontos: 120,
     corFlash: 0xd855ff,
+    escalaBase: 1,
+    voador: false,
+  },
+  3: {
+    andar: 3,
+    id: 'aurelion',
+    nome: '🔥 AURELION · SERAFIM DA BRASA',
+    nomeCurto: 'Aurelion',
+    hpMax: 3500,
+    ouro: 250,
+    xp: 120,
+    pontos: 100,
+    corFlash: 0xffa838,
+    escalaBase: 0.82,
+    voador: true,
+  },
+  4: {
+    andar: 4,
+    id: 'malakor',
+    nome: '🌌 MALAKOR · WYRM DO ABISMO',
+    nomeCurto: 'Malakor',
+    hpMax: 3500,
+    ouro: 250,
+    xp: 120,
+    pontos: 100,
+    corFlash: 0x38ffe8,
+    escalaBase: 0.82,
+    voador: true,
   },
 };
 
@@ -2170,8 +2234,9 @@ function getSkillCfg(skillId) {
 
 const combateDungeon = {
   andar: 1,
-  hp: BOSSES_DUNGEON[1].hpMax,
-  hpMax: BOSSES_DUNGEON[1].hpMax,
+  ondaAtual: 1,
+  hp: 450,
+  hpMax: 450,
   playerHp: getPlayerHpMax(),
   playerHpMax: getPlayerHpMax(),
   playerVivo: true,
@@ -2197,7 +2262,116 @@ function getBossCfg() {
 }
 
 function getBossAtivoObj() {
-  return combateDungeon.andar === 2 ? bossAranha : bossLich;
+  if (combateDungeon.andar === 2) return bossAranha;
+  if (combateDungeon.andar === 3) return bossAurelion;
+  if (combateDungeon.andar === 4) return bossMalakor;
+  return bossLich;
+}
+
+function limparMobsOndaDungeon() {
+  for (const m of mobsOndaAtivos) {
+    grupoOndaMobs.remove(m.obj.root);
+  }
+  mobsOndaAtivos = [];
+}
+
+function getAlvoDungeonPos() {
+  if (combateDungeon.ondaAtual < 3 && mobsOndaAtivos.length > 0) {
+    return mobsOndaAtivos[Math.floor(mobsOndaAtivos.length / 2)].basePos.clone();
+  }
+  return getBossAtivoObj().root.position.clone();
+}
+
+function esconderTodosBossesDungeon() {
+  bossLich.root.visible = false;
+  bossAranha.root.visible = false;
+  bossAurelion.root.visible = false;
+  bossMalakor.root.visible = false;
+}
+
+function spawnarOndaDungeon(onda) {
+  combateDungeon.ondaAtual = onda;
+  limparMobsOndaDungeon();
+  limparTelegrafosEPocas();
+  esconderTodosBossesDungeon();
+  combateDungeon.atordoadoT = 0;
+  combateDungeon.flashDanoT = 0;
+
+  if (onda === 1) {
+    combateDungeon.hpMax = 450;
+    combateDungeon.hp = 450;
+    combateDungeon.cdContraAtaque = 2.6;
+    const specs = [
+      { tipo: 'esqueleto', x: -2.4, z: -3.5 },
+      { tipo: 'aranha', x: 0, z: -4.4 },
+      { tipo: 'esqueleto', x: 2.4, z: -3.5 },
+    ];
+    specs.forEach((sp, idx) => {
+      const obj = criarMobDungeon(sp.tipo);
+      obj.root.position.set(sp.x, 0, sp.z);
+      grupoOndaMobs.add(obj.root);
+      mobsOndaAtivos.push({
+        obj,
+        tipo: sp.tipo,
+        basePos: new THREE.Vector3(sp.x, 0, sp.z),
+        fase: idx * 1.4,
+      });
+      vfxDungeon.explosaoMagica(new THREE.Vector3(sp.x, 1.0, sp.z), 'umbra', 0.75);
+    });
+  } else if (onda === 2) {
+    combateDungeon.hpMax = 800;
+    combateDungeon.hp = 800;
+    combateDungeon.cdContraAtaque = 2.2;
+    const specs = [
+      { tipo: 'golem', x: -2.3, z: -4.1 },
+      { tipo: 'golem', x: 2.3, z: -4.1 },
+    ];
+    specs.forEach((sp, idx) => {
+      const obj = criarMobDungeon(sp.tipo);
+      obj.root.position.set(sp.x, 0, sp.z);
+      grupoOndaMobs.add(obj.root);
+      mobsOndaAtivos.push({
+        obj,
+        tipo: sp.tipo,
+        basePos: new THREE.Vector3(sp.x, 0, sp.z),
+        fase: idx * 2.1,
+      });
+      vfxDungeon.explosaoMagica(new THREE.Vector3(sp.x, 1.4, sp.z), 'solaris', 1.15);
+    });
+  } else {
+    const cfg = getBossCfg();
+    const bossObj = getBossAtivoObj();
+    const yBase = cfg.voador ? 2.4 : 0;
+    bossObj.root.visible = true;
+    bossObj.root.position.set(arenaDungeon.centroBoss.x, arenaDungeon.centroBoss.y + yBase, arenaDungeon.centroBoss.z);
+    bossObj.root.rotation.y = 0;
+    bossObj.root.scale.setScalar(cfg.escalaBase || 1);
+
+    const bossSrv = net.status().boss;
+    if (combateDungeon.andar === 1 && net.status().estado === 'online' && bossSrv && bossSrv.hp > 0) {
+      combateDungeon.hpMax = bossSrv.hpMax || cfg.hpMax;
+      combateDungeon.hp = Math.max(1, Math.min(combateDungeon.hpMax, bossSrv.hp));
+    } else {
+      combateDungeon.hpMax = cfg.hpMax;
+      combateDungeon.hp = cfg.hpMax;
+    }
+    combateDungeon.cdContraAtaque = 2.4;
+
+    const pBoss = bossObj.root.position.clone().add(new THREE.Vector3(0, 1.4, 0));
+    vfxDungeon.explosaoMagica(pBoss, cfg.andar === 3 ? 'solaris' : 'umbra', 1.7);
+    vfxDungeon.ondaArea(arenaDungeon.centroBoss, 4.8, cfg.andar === 3 ? 'solaris' : 'umbra');
+    vfxDungeon.flashLuz(pBoss, cfg.corFlash, 6, 0.55, 11);
+    if (tela === 'dungeon') {
+      if (cfg.id === 'aranha') sfx.bossAranha();
+      else if (cfg.id === 'aurelion' || cfg.id === 'malakor') sfx.bossDragao();
+      else sfx.bossLich();
+      tremer(0.45);
+      mostrarDanoFlutuante(pBoss.clone().add(new THREE.Vector3(0, 1.4, 0)), `⚠ ${cfg.nomeCurto.toUpperCase()}!`, 'aviso');
+    }
+  }
+
+  atualizarBarraDungeon();
+  atualizarHudDungeon();
 }
 
 function clampArenaPos(x, z, maxR = ARENA_PLAYER_RAIO - 0.1) {
@@ -2268,6 +2442,12 @@ function atualizarHeroiDungeon() {
 function atualizarHudDungeon() {
   const cfgBoss = getBossCfg();
   if (dungBossNome) dungBossNome.textContent = cfgBoss.nome;
+  if (dungOndaBadge) {
+    const rotuloOnda = combateDungeon.ondaAtual === 1
+      ? 'ONDA 1/3 · MOBS'
+      : (combateDungeon.ondaAtual === 2 ? 'ONDA 2/3 · GUARDIÕES' : 'ONDA 3/3 · BOSS');
+    dungOndaBadge.textContent = rotuloOnda;
+  }
   document.querySelectorAll('#dung-andares .dung-andar-btn').forEach((btn) => {
     btn.classList.toggle('ativo', Number(btn.dataset.andar) === combateDungeon.andar);
   });
@@ -2495,9 +2675,6 @@ function renascerBossDungeon() {
   }
   limparTelegrafosEPocas();
 
-  const cfg = getBossCfg();
-  combateDungeon.hpMax = cfg.hpMax;
-  combateDungeon.hp = cfg.hpMax;
   combateDungeon.playerHpMax = getPlayerHpMax();
   combateDungeon.playerHp = combateDungeon.playerHpMax;
   combateDungeon.playerVivo = true;
@@ -2508,7 +2685,6 @@ function renascerBossDungeon() {
   combateDungeon.atordoadoT = 0;
   combateDungeon.dashT = 0;
   combateDungeon.flashDanoT = 0;
-  combateDungeon.cdContraAtaque = 2.6;
   combateDungeon.cooldowns = {};
 
   if (heroiDungeonObj) {
@@ -2516,28 +2692,18 @@ function renascerBossDungeon() {
     heroiDungeonObj.root.rotation.y = Math.PI;
   }
 
-  bossLich.root.visible = combateDungeon.andar === 1;
-  bossAranha.root.visible = combateDungeon.andar === 2;
-  const bossObj = getBossAtivoObj();
-  bossObj.root.position.copy(arenaDungeon.centroBoss);
-  bossObj.root.rotation.y = 0;
-  bossObj.root.scale.setScalar(1);
-
   if (btnDungRenascer) {
     btnDungRenascer.textContent = '⚔ Lutar Novamente';
     btnDungRenascer.disabled = false;
   }
   dungeonVitoria?.classList.remove('aberto');
 
-  const pBoss = bossObj.root.position.clone().add(new THREE.Vector3(0, 1.5, 0));
-  vfxDungeon.explosaoMagica(pBoss, 'umbra', 1.4);
-  vfxDungeon.flashLuz(pBoss, cfg.corFlash, 5, 0.45, 9);
-  atualizarBarraDungeon();
-  atualizarHudDungeon();
+  spawnarOndaDungeon(1);
 }
 
 function trocarAndarDungeon(novoAndar) {
-  const andar = novoAndar === 2 ? 2 : 1;
+  const n = Number(novoAndar);
+  const andar = (n >= 1 && n <= 4) ? n : 1;
   if (combateDungeon.andar === andar && combateDungeon.vivo && combateDungeon.playerVivo) return;
   combateDungeon.andar = andar;
   renascerBossDungeon();
@@ -2641,21 +2807,63 @@ function derrotarBossDungeon(skill, dano, opcoes = {}) {
   }
 }
 
+function avancarOndaDungeon() {
+  const ondaLimpa = combateDungeon.ondaAtual;
+  const cfg = getBossCfg();
+  const recompensa = ondaLimpa === 1 ? { ouro: 15, xp: 10 } : { ouro: 30, xp: 25 };
+
+  for (const m of mobsOndaAtivos) {
+    const p = m.obj.root.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+    vfxDungeon.explosaoMagica(p, ondaLimpa === 1 ? 'umbra' : 'solaris', 1.5);
+    vfxDungeon.ondaArea(m.basePos, 2.8, ondaLimpa === 1 ? 'umbra' : 'solaris');
+  }
+  if (tela === 'dungeon') {
+    tremer(0.42);
+    pipeline.flash(0xffe080, 0.32);
+  }
+
+  morador.ganharOuro(recompensa.ouro);
+  const { subiu } = morador.ganharXP(recompensa.xp);
+  atualizarHudGeral();
+  sincronizarBonecoMapa();
+  if (subiu) {
+    atualizarHeroiDungeon();
+    setTimeout(() => mostrarPopupFlutuante(`⬆ NÍVEL ${morador.estado.nivel}!`, '#ffe9a8'), 250);
+  }
+
+  mostrarDanoFlutuante(
+    new THREE.Vector3(0, 2.2, -3.6),
+    `+${recompensa.ouro} Ouro · +${recompensa.xp} XP · ONDA ${ondaLimpa} LIMPA!`,
+    'escudo'
+  );
+  window.dispatchEvent(new CustomEvent('reinos:dungeon', {
+    detail: { tipo: 'onda_limpa', onda: ondaLimpa, andar: combateDungeon.andar, boss: cfg.id },
+  }));
+
+  spawnarOndaDungeon(ondaLimpa + 1);
+}
+
 function aplicarDanoBoss(skill, dano, ehCrit, posImpacto) {
   if (tela !== 'dungeon' || !combateDungeon.vivo || !combateDungeon.playerVivo) return;
-  const online = net.status().estado === 'online' && combateDungeon.andar === 1;
-  const bossObj = getBossAtivoObj();
+  const naOndaBoss = combateDungeon.ondaAtual === 3;
+  const online = naOndaBoss && net.status().estado === 'online' && combateDungeon.andar === 1;
+  const pAlvo = getAlvoDungeonPos();
   combateDungeon.hp = Math.max(0, combateDungeon.hp - dano);
   combateDungeon.flashDanoT = 0.22;
   mostrarDanoFlutuante(
-    posImpacto || bossObj.root.position.clone().add(new THREE.Vector3(0, 2.8, 0)),
+    posImpacto || pAlvo.clone().add(new THREE.Vector3(0, 2.6, 0)),
     ehCrit ? `-${dano} CRÍTICO!` : `-${dano}`,
     ehCrit ? 'crit' : ''
   );
   window.dispatchEvent(new CustomEvent('reinos:dungeon', {
-    detail: { tipo: 'ataque', skill, dano, andar: combateDungeon.andar, boss: getBossCfg().id },
+    detail: { tipo: 'ataque', skill, dano, andar: combateDungeon.andar, onda: combateDungeon.ondaAtual, boss: getBossCfg().id },
   }));
   atualizarHudDungeon();
+
+  if (!naOndaBoss) {
+    if (combateDungeon.hp <= 0) avancarOndaDungeon();
+    return;
+  }
 
   if (online) {
     net.enviarAtaqueBoss({
@@ -2689,10 +2897,10 @@ function usarSkillDungeon(skillId) {
   combateDungeon.cooldowns[skillId] = cfg.cd;
   atualizarHudDungeon();
 
-  const bossObj = getBossAtivoObj();
-  const pChao = bossObj.root.position.clone();
-  const pBoss = pChao.clone().add(new THREE.Vector3(0, 1.8, 0));
-  const pDano = pChao.clone().add(new THREE.Vector3(0, 3.0, 0));
+  const pChao = getAlvoDungeonPos();
+  pChao.y = 0;
+  const pBoss = pChao.clone().add(new THREE.Vector3(0, combateDungeon.ondaAtual === 3 && getBossCfg().voador ? 2.6 : 1.8, 0));
+  const pDano = pBoss.clone().add(new THREE.Vector3(0, 1.2, 0));
 
   let hx = 0, hz = 3.2;
   if (heroiDungeonObj) {
@@ -2818,7 +3026,7 @@ function usarSkillDungeon(skillId) {
 }
 
 bossLich.setAoAtaque((ev) => {
-  if (tela !== 'dungeon' || combateDungeon.andar !== 1 || !combateDungeon.vivo || !combateDungeon.playerVivo) return;
+  if (tela !== 'dungeon' || combateDungeon.ondaAtual !== 3 || combateDungeon.andar !== 1 || !combateDungeon.vivo || !combateDungeon.playerVivo) return;
   const hx = heroiDungeonObj ? heroiDungeonObj.root.position.x : 0;
   const hz = heroiDungeonObj ? heroiDungeonObj.root.position.z : 3.2;
 
@@ -2875,7 +3083,7 @@ bossLich.setAoAtaque((ev) => {
 });
 
 bossAranha.setAoAtaque((ev) => {
-  if (tela !== 'dungeon' || combateDungeon.andar !== 2 || !combateDungeon.vivo || !combateDungeon.playerVivo) return;
+  if (tela !== 'dungeon' || combateDungeon.ondaAtual !== 3 || combateDungeon.andar !== 2 || !combateDungeon.vivo || !combateDungeon.playerVivo) return;
   const hx = heroiDungeonObj ? heroiDungeonObj.root.position.x : 0;
   const hz = heroiDungeonObj ? heroiDungeonObj.root.position.z : 3.2;
 
@@ -2993,9 +3201,13 @@ function abrirTela(novaTela) {
   pipeline.cortarBlur(); // troca de cena = corte de câmera (sem motion blur gigante)
   vooAlvo = null;
   abrirOverlayMapa(null);
+  if (typeof fecharArenaPvp === 'function') fecharArenaPvp();
   if (mudou) {
-    if (tela === 'dungeon') sfx.bossLich();
-    else if (tela === 'quarto') sfx.abrir();
+    if (tela === 'dungeon') {
+      if (combateDungeon.andar >= 3) sfx.bossDragao();
+      else if (combateDungeon.andar === 2) sfx.bossAranha();
+      else sfx.bossLich();
+    } else if (tela === 'quarto') sfx.abrir();
     else sfx.fechar();
   }
   if (tela !== 'dungeon') {
@@ -3062,27 +3274,7 @@ function abrirTela(novaTela) {
     camDist = ehMob ? 10.6 : 13.5;
     arenaDungeon.setRunasAtivas(1);
     atualizarHeroiDungeon();
-    const bossSrv = net.status().boss;
-    if (combateDungeon.andar === 1 && net.status().estado === 'online' && bossSrv) {
-      combateDungeon.hpMax = bossSrv.hpMax || BOSSES_DUNGEON[1].hpMax;
-      combateDungeon.hp = Math.max(0, Math.min(combateDungeon.hpMax, bossSrv.hp));
-      combateDungeon.vivo = combateDungeon.hp > 0;
-      combateDungeon.playerHpMax = getPlayerHpMax();
-      combateDungeon.playerHp = combateDungeon.playerHpMax;
-      combateDungeon.playerVivo = true;
-      combateDungeon.tempoRestante = DUNGEON_TEMPO_MAX;
-      combateDungeon.escudoT = 0;
-      combateDungeon.lentoT = 0;
-      combateDungeon.atordoadoT = 0;
-      bossLich.root.visible = combateDungeon.vivo;
-      bossAranha.root.visible = false;
-      if (combateDungeon.vivo) {
-        bossLich.root.position.copy(arenaDungeon.centroBoss);
-        bossLich.root.scale.setScalar(1);
-        dungeonVitoria?.classList.remove('aberto');
-      }
-      atualizarHudDungeon();
-    } else if (!combateDungeon.vivo || !combateDungeon.playerVivo || mudou) {
+    if (!combateDungeon.vivo || !combateDungeon.playerVivo || mudou) {
       renascerBossDungeon();
     } else {
       atualizarBarraDungeon();
@@ -3265,14 +3457,21 @@ document.getElementById('btn-dung-renascer')?.addEventListener('click', () => {
     toastEco('⏳ Aguardando respawn global do Boss (3s)...');
     return;
   }
-  sfx.bossLich();
+  if (combateDungeon.andar >= 3) sfx.bossDragao();
+  else if (combateDungeon.andar === 2) sfx.bossAranha();
+  else sfx.bossLich();
   renascerBossDungeon();
 });
 btnCardDungeon?.addEventListener('click', () => {
   sfx.clique();
-  const titulo = combateDungeon.andar === 2 ? '🕷 DERROTEI A RAINHA ARANHA' : '👑 DERROTEI O LICH REI';
+  const titulos = {
+    1: '👑 DERROTEI O LICH REI',
+    2: '🕷 DERROTEI A RAINHA ARANHA',
+    3: '🔥 DERROTEI AURELION',
+    4: '🌌 DERROTEI MALAKOR',
+  };
   baixarCardStories(morador.estado, {
-    titulo,
+    titulo: titulos[combateDungeon.andar] || titulos[1],
     subtitulo: getBossCfg().nome,
     tema: 'dungeon',
   });
@@ -3856,6 +4055,43 @@ function tratarCliqueMapa(clientX, clientY) {
     setSeguirBoneco(true);
   } else if (hit.tipoClick === 'dungeon') {
     abrirTela('dungeon');
+  } else if (hit.tipoClick === 'boss_mundo') {
+    setSeguirBoneco(false);
+    combateDungeon.andar = hit.bossId === 'malakor' ? 4 : 3;
+    abrirTela('dungeon');
+    renascerBossDungeon();
+  } else if (hit.tipoClick === 'arena_pvp') {
+    setSeguirBoneco(false);
+    vooAlvo = { x: 0, y: 1.5, z: 20, dist: 16.0, pitch: 0.45 };
+    abrirArenaPvp();
+  } else if (hit.tipoClick === 'mob_floresta') {
+    const res = mapa.abaterMobFloresta?.(hit.mobId);
+    if (res?.ok) {
+      tremer(0.18);
+      if (hit.ponto) vfxMapa.clique(hit.ponto, COR_FACCAO[morador.estado.faccao] || 0xffe9a8);
+      morador.ganharOuro(res.recompensaOuro);
+      const { subiu } = morador.ganharXP(res.recompensaXp);
+      atualizarHudGeral();
+      sincronizarBonecoMapa();
+      mostrarPopupFlutuante(
+        `⚔ Abateu ${res.nome}! +${res.recompensaOuro} Ouro · +${res.recompensaXp} XP`,
+        '#ffe9a8'
+      );
+      if (subiu) {
+        setTimeout(() => mostrarPopupFlutuante(`⬆ NÍVEL ${morador.estado.nivel}!`, '#66ffe0'), 260);
+      }
+      if (net.status().estado === 'online') {
+        net.enviarTrabalhoFeito({
+          faccao: morador.estado.faccao,
+          trabalho: 'cacador',
+          recurso: 'comida',
+          ouro: res.recompensaOuro,
+        });
+      }
+      window.dispatchEvent(new CustomEvent('reinos:caca', {
+        detail: { nome: res.nome, ouro: res.recompensaOuro, xp: res.recompensaXp },
+      }));
+    }
   }
 }
 
@@ -4140,6 +4376,367 @@ document.getElementById('btn-sair-reels')?.addEventListener('click', () => {
   sfx.clique();
   setModoReels(false);
 });
+document.getElementById('reels-btn-fase')?.addEventListener('click', () => {
+  sfx.clique();
+  const ordem = ['manha', 'tarde', 'noite'];
+  const idx = ordem.indexOf(mapa.estado.faseRotina);
+  const prox = ordem[(idx + 1) % ordem.length];
+  mapa.setFaseRotina(prox, tela === 'mapa' ? cena : false);
+  sincronizarBotoesDemoFase();
+  atualizarHudGeral();
+  sincronizarMusicaContexto();
+});
+let reelsCidadeIdx = 0;
+document.getElementById('reels-btn-cidade')?.addEventListener('click', () => {
+  const marcos = [0, 1000, 100000];
+  reelsCidadeIdx = (reelsCidadeIdx + 1) % marcos.length;
+  aplicarSimulacaoIlhaDemo(marcos[reelsCidadeIdx]);
+});
+document.getElementById('reels-btn-cine')?.addEventListener('click', () => {
+  sfx.clique();
+  if (cine) pararCinematica();
+  else iniciarCinematica();
+});
+
+// ============================================================
+// ARENA PVP 1v1 JOGÁVEL (COLISEU)
+// ============================================================
+const modalPvp = document.getElementById('modal-pvp');
+const pvpCardHeroi = document.getElementById('pvp-card-heroi');
+const pvpCardRival = document.getElementById('pvp-card-rival');
+const pvpHeroiNome = document.getElementById('pvp-heroi-nome');
+const pvpHeroiMeta = document.getElementById('pvp-heroi-meta');
+const pvpHeroiHpFill = document.getElementById('pvp-heroi-hp-fill');
+const pvpHeroiHpTxt = document.getElementById('pvp-heroi-hp-txt');
+const pvpRivalNome = document.getElementById('pvp-rival-nome');
+const pvpRivalMeta = document.getElementById('pvp-rival-meta');
+const pvpRivalHpFill = document.getElementById('pvp-rival-hp-fill');
+const pvpRivalHpTxt = document.getElementById('pvp-rival-hp-txt');
+const pvpPoteInfo = document.getElementById('pvp-pote-info');
+const btnPvpIniciar = document.getElementById('btn-pvp-iniciar');
+const pvpSkillsWrap = document.getElementById('pvp-skills');
+const pvpLogEl = document.getElementById('pvp-log');
+const pvpResultadoEl = document.getElementById('pvp-resultado');
+const pvpResTitEl = document.getElementById('pvp-res-tit');
+const pvpResSubEl = document.getElementById('pvp-res-sub');
+const btnPvpCard = document.getElementById('btn-pvp-card');
+
+const NOMES_RIVAIS_PVP = [
+  'Sir Kaelen', 'Lyra das Cinzas', 'Varek Corvo', 'Nyx Arcana', 'Dorian Lâmina', 'Selene Eclipse',
+];
+
+const combatePvp = {
+  aposta: 0,
+  emDuelo: false,
+  playerHp: 240,
+  playerHpMax: 240,
+  rival: { nome: 'Sir Kaelen', nivel: 1, classe: 'guerreiro', faccao: 'umbra', hp: 260, hpMax: 260 },
+  escudoT: 0,
+  atordoadoT: 0,
+  rivalAtkT: 1.8,
+  cooldowns: {},
+  timerLoop: null,
+};
+
+function gerarRivalPvp() {
+  const e = morador.estado;
+  const nv = Math.max(1, Number(e.nivel) || 1);
+  const facRival = e.faccao === 'umbra' ? 'solaris' : 'umbra';
+  const clsRival = e.classe === 'guerreiro' ? 'mago' : 'guerreiro';
+  const nome = NOMES_RIVAIS_PVP[Math.floor(Math.random() * NOMES_RIVAIS_PVP.length)];
+  const pMax = getPlayerHpMax();
+  const rMax = Math.round(pMax * 1.15);
+  return { nome, nivel: nv, classe: clsRival, faccao: facRival, hp: rMax, hpMax: rMax };
+}
+
+function atualizarPotePvp() {
+  const a = combatePvp.aposta;
+  if (!pvpPoteInfo) return;
+  if (a <= 0) {
+    pvpPoteInfo.textContent = 'Treino amistoso · +40 Pontos pro Clã ao vencer';
+  } else {
+    const bruto = a * 2;
+    const liq = Math.round(bruto * 0.92);
+    pvpPoteInfo.textContent = `Pote: ${bruto} Ouro (-8% taxa = ${liq} Ouro pro vencedor) · +40 Pts Clã`;
+  }
+}
+
+function atualizarUiPvp() {
+  const e = morador.estado;
+  const facHeroi = e.faccao === 'umbra' ? 'umbra' : 'solaris';
+  if (pvpCardHeroi) pvpCardHeroi.className = `pvp-lutador ${facHeroi}`;
+  if (pvpCardRival) pvpCardRival.className = `pvp-lutador ${combatePvp.rival.faccao}`;
+
+  if (pvpHeroiNome) pvpHeroiNome.textContent = e.arroba;
+  if (pvpHeroiMeta) {
+    const clsTxt = getClasseDungeon() === 'guerreiro' ? 'Guerreiro' : 'Mago';
+    const escTxt = combatePvp.escudoT > 0 ? ` · 🛡 ${combatePvp.escudoT.toFixed(1)}s` : '';
+    pvpHeroiMeta.textContent = `Nv.${e.nivel} · ${clsTxt} · ${facHeroi === 'umbra' ? 'Umbra' : 'Solaris'}${escTxt}`;
+  }
+  const pPct = Math.max(0, Math.min(100, (combatePvp.playerHp / Math.max(1, combatePvp.playerHpMax)) * 100));
+  if (pvpHeroiHpFill) pvpHeroiHpFill.style.width = `${pPct}%`;
+  if (pvpHeroiHpTxt) pvpHeroiHpTxt.textContent = `${combatePvp.playerHp} / ${combatePvp.playerHpMax}`;
+
+  const rv = combatePvp.rival;
+  if (pvpRivalNome) pvpRivalNome.textContent = rv.nome;
+  if (pvpRivalMeta) {
+    const stunTxt = combatePvp.atordoadoT > 0 ? ` · 💫 ${combatePvp.atordoadoT.toFixed(1)}s` : '';
+    pvpRivalMeta.textContent = `Nv.${rv.nivel} · ${rv.classe === 'guerreiro' ? 'Guerreiro' : 'Mago'} · ${rv.faccao === 'umbra' ? 'Umbra' : 'Solaris'}${stunTxt}`;
+  }
+  const rPct = Math.max(0, Math.min(100, (rv.hp / Math.max(1, rv.hpMax)) * 100));
+  if (pvpRivalHpFill) pvpRivalHpFill.style.width = `${rPct}%`;
+  if (pvpRivalHpTxt) pvpRivalHpTxt.textContent = `${rv.hp} / ${rv.hpMax}`;
+
+  document.querySelectorAll('#pvp-apostas .pvp-aposta-btn').forEach((btn) => {
+    btn.classList.toggle('ativo', Number(btn.dataset.aposta) === combatePvp.aposta);
+    btn.disabled = combatePvp.emDuelo;
+  });
+  atualizarPotePvp();
+
+  const kit = getKitDungeon();
+  document.querySelectorAll('#pvp-skills .pvp-skill-btn').forEach((btn, idx) => {
+    const sk = kit[idx];
+    if (!sk) return;
+    const rem = combatePvp.cooldowns[sk.id] || 0;
+    const nom = btn.querySelector('.pvp-sk-nom');
+    const cdTxt = btn.querySelector('.pvp-sk-cd');
+    const cdBar = btn.querySelector('.skill-cd');
+    if (nom) nom.textContent = sk.desk;
+    if (cdTxt) cdTxt.textContent = rem > 0 ? `${rem.toFixed(1)}s` : `${sk.cd.toFixed(1).replace(/\.0$/, '')}s`;
+    if (cdBar) cdBar.style.width = rem > 0 ? `${Math.min(100, (rem / sk.cd) * 100)}%` : '0%';
+    btn.disabled = !combatePvp.emDuelo || rem > 0;
+  });
+}
+
+function pararLoopPvp() {
+  if (combatePvp.timerLoop) {
+    clearInterval(combatePvp.timerLoop);
+    combatePvp.timerLoop = null;
+  }
+}
+
+function finalizarPvp(venceu) {
+  pararLoopPvp();
+  combatePvp.emDuelo = false;
+  if (pvpSkillsWrap) pvpSkillsWrap.style.display = 'none';
+  if (btnPvpIniciar) btnPvpIniciar.style.display = 'none';
+  pvpResultadoEl?.classList.add('aberto');
+
+  const aposta = combatePvp.aposta;
+  if (venceu) {
+    const premio = aposta > 0 ? Math.round(aposta * 2 * 0.92) : 0;
+    if (premio > 0) morador.ganharOuro(premio);
+    concederPontosCla(40);
+    atualizarHudGeral();
+    if (pvpResTitEl) pvpResTitEl.textContent = '🏆 CAMPEÃO DA ARENA PVP!';
+    if (pvpResSubEl) {
+      pvpResSubEl.textContent = premio > 0
+        ? `+${premio} Ouro (após 8% taxa) · +40 Pontos pro Clã`
+        : 'Treino vencido! +40 Pontos pro Clã';
+    }
+    if (btnPvpCard) btnPvpCard.style.display = '';
+    if (pvpLogEl) pvpLogEl.textContent = `🏆 Você derrotou ${combatePvp.rival.nome}!`;
+    window.dispatchEvent(new CustomEvent('reinos:pvp', {
+      detail: { tipo: 'vitoria', aposta, premio, pontos: 40, rival: combatePvp.rival.nome },
+    }));
+  } else {
+    if (pvpResTitEl) pvpResTitEl.textContent = '💀 DERROTA NO COLISEU';
+    if (pvpResSubEl) {
+      pvpResSubEl.textContent = 'Quase lá! Use o 🛡 Escudo na hora certa ou melhore sua arma na Forja!';
+    }
+    if (btnPvpCard) btnPvpCard.style.display = 'none';
+    if (pvpLogEl) pvpLogEl.textContent = `💀 ${combatePvp.rival.nome} venceu este duelo. Tente uma revanche!`;
+    window.dispatchEvent(new CustomEvent('reinos:pvp', {
+      detail: { tipo: 'derrota', aposta, rival: combatePvp.rival.nome },
+    }));
+  }
+  atualizarUiPvp();
+}
+
+function iniciarDueloPvp() {
+  if (combatePvp.emDuelo) return;
+  const aposta = combatePvp.aposta;
+  if (aposta > 0 && (Number(morador.estado.ouro) || 0) < aposta) {
+    sfx.bloqueado();
+    if (pvpLogEl) pvpLogEl.textContent = `⚠ Ouro insuficiente! Precisa de ${aposta} Ouro para esta aposta.`;
+    return;
+  }
+  if (aposta > 0) {
+    morador.gastarOuro(aposta);
+    atualizarHudGeral();
+  }
+
+  combatePvp.playerHpMax = getPlayerHpMax();
+  combatePvp.playerHp = combatePvp.playerHpMax;
+  combatePvp.rival = gerarRivalPvp();
+  combatePvp.escudoT = 0;
+  combatePvp.atordoadoT = 0;
+  combatePvp.rivalAtkT = 1.8;
+  combatePvp.cooldowns = {};
+  combatePvp.emDuelo = true;
+
+  pvpResultadoEl?.classList.remove('aberto');
+  if (btnPvpIniciar) btnPvpIniciar.style.display = 'none';
+  if (pvpSkillsWrap) pvpSkillsWrap.style.display = 'grid';
+  if (pvpLogEl) pvpLogEl.textContent = `⚔ Duelo iniciado contra ${combatePvp.rival.nome}!`;
+  atualizarUiPvp();
+
+  window.dispatchEvent(new CustomEvent('reinos:pvp', {
+    detail: { tipo: 'inicio', aposta, rival: combatePvp.rival.nome },
+  }));
+
+  pararLoopPvp();
+  combatePvp.timerLoop = setInterval(() => {
+    if (!combatePvp.emDuelo) return;
+    const dt = 0.1;
+    for (const k of Object.keys(combatePvp.cooldowns)) {
+      if (combatePvp.cooldowns[k] > 0) {
+        combatePvp.cooldowns[k] = Math.max(0, combatePvp.cooldowns[k] - dt);
+      }
+    }
+    if (combatePvp.escudoT > 0) combatePvp.escudoT = Math.max(0, combatePvp.escudoT - dt);
+    if (combatePvp.atordoadoT > 0) {
+      combatePvp.atordoadoT = Math.max(0, combatePvp.atordoadoT - dt);
+    } else {
+      combatePvp.rivalAtkT -= dt;
+      if (combatePvp.rivalAtkT <= 0) {
+        combatePvp.rivalAtkT = 1.8;
+        const bruto = 26 + combatePvp.rival.nivel * 4 + Math.floor(Math.random() * 14);
+        const esc = combatePvp.escudoT > 0;
+        const dano = esc ? Math.max(1, Math.round(bruto * 0.2)) : bruto;
+        combatePvp.playerHp = Math.max(0, combatePvp.playerHp - dano);
+        sfx.danoPlayer(esc);
+        if (pvpLogEl) {
+          pvpLogEl.textContent = esc
+            ? `🛡 Escudo reduziu 80% do golpe de ${combatePvp.rival.nome}! (-${dano} HP)`
+            : `💥 ${combatePvp.rival.nome} atacou (-${dano} HP)!`;
+        }
+        if (combatePvp.playerHp <= 0) {
+          finalizarPvp(false);
+          return;
+        }
+      }
+    }
+    atualizarUiPvp();
+  }, 100);
+}
+
+function usarSkillPvpSlot(slotIdx) {
+  if (!combatePvp.emDuelo) return;
+  const sk = getKitDungeon()[slotIdx];
+  if (!sk) return;
+  if ((combatePvp.cooldowns[sk.id] || 0) > 0) {
+    sfx.bloqueado();
+    return;
+  }
+  combatePvp.cooldowns[sk.id] = sk.cd;
+
+  if (sk.id === 'escudo') {
+    combatePvp.escudoT = 3.2;
+    sfx.escudo();
+    if (pvpLogEl) pvpLogEl.textContent = '🛡 Escudo ativo! Próximos golpes reduzidos em 80%!';
+    atualizarUiPvp();
+    return;
+  }
+
+  const ehCrit = Math.random() < sk.crit;
+  const base = sk.min + Math.random() * (sk.max - sk.min);
+  const multNivel = morador.getBonusNivel().dano;
+  const dano = Math.round(base * (ehCrit ? 1.45 : 1) * multNivel);
+  combatePvp.rival.hp = Math.max(0, combatePvp.rival.hp - dano);
+
+  if (sk.id === 'raio') sfx.raioArcano();
+  else if (sk.id === 'explosao' || sk.id === 'meteoro') sfx.bolaFogo();
+  else if (sk.id === 'terremoto') sfx.golpeArea();
+  else sfx.corte();
+
+  if (sk.id === 'terremoto') {
+    combatePvp.atordoadoT = 1.4;
+    if (pvpLogEl) pvpLogEl.textContent = `💥 Terremoto! -${dano} HP e ${combatePvp.rival.nome} atordoado!`;
+  } else if (pvpLogEl) {
+    pvpLogEl.textContent = `${sk.desk}: -${dano} HP${ehCrit ? ' CRÍTICO!' : ''}`;
+  }
+
+  if (combatePvp.rival.hp <= 0) {
+    finalizarPvp(true);
+    return;
+  }
+  atualizarUiPvp();
+}
+
+function prepararArenaPvp() {
+  pararLoopPvp();
+  combatePvp.emDuelo = false;
+  combatePvp.playerHpMax = getPlayerHpMax();
+  combatePvp.playerHp = combatePvp.playerHpMax;
+  combatePvp.rival = gerarRivalPvp();
+  combatePvp.escudoT = 0;
+  combatePvp.atordoadoT = 0;
+  combatePvp.cooldowns = {};
+  pvpResultadoEl?.classList.remove('aberto');
+  if (pvpSkillsWrap) pvpSkillsWrap.style.display = 'none';
+  if (btnPvpIniciar) btnPvpIniciar.style.display = '';
+  if (pvpLogEl) pvpLogEl.textContent = 'Escolha sua aposta e clique em INICIAR DUELO!';
+  atualizarUiPvp();
+}
+
+function abrirArenaPvp() {
+  if (tela !== 'mapa') abrirTela('mapa');
+  abrirOverlayMapa(null);
+  prepararArenaPvp();
+  modalPvp?.classList.add('aberto');
+  sfx.abrir();
+}
+
+function fecharArenaPvp() {
+  pararLoopPvp();
+  combatePvp.emDuelo = false;
+  modalPvp?.classList.remove('aberto');
+}
+
+document.getElementById('btn-abrir-pvp')?.addEventListener('click', () => {
+  sfx.clique();
+  abrirArenaPvp();
+});
+document.getElementById('demo-pvp')?.addEventListener('click', () => {
+  sfx.clique();
+  abrirArenaPvp();
+});
+document.getElementById('btn-fechar-pvp')?.addEventListener('click', () => {
+  sfx.fechar();
+  fecharArenaPvp();
+});
+modalPvp?.addEventListener('click', (e) => {
+  if (e.target === modalPvp) {
+    sfx.fechar();
+    fecharArenaPvp();
+  }
+});
+document.querySelectorAll('#pvp-apostas .pvp-aposta-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (combatePvp.emDuelo) return;
+    sfx.clique();
+    combatePvp.aposta = Math.max(0, Number(btn.dataset.aposta) || 0);
+    atualizarUiPvp();
+  });
+});
+btnPvpIniciar?.addEventListener('click', iniciarDueloPvp);
+document.getElementById('btn-pvp-revanche')?.addEventListener('click', () => {
+  sfx.clique();
+  prepararArenaPvp();
+});
+btnPvpCard?.addEventListener('click', () => {
+  sfx.clique();
+  baixarCardStories(morador.estado, {
+    titulo: '⚔ CAMPEÃO DA ARENA PVP',
+    subtitulo: `${morador.estado.arroba} venceu ${combatePvp.rival.nome}`,
+    tema: 'arena',
+  });
+  toastEco('📸 Card 9:16 salvo! Poste nos Stories!');
+});
+document.querySelectorAll('#pvp-skills .pvp-skill-btn').forEach((btn) => {
+  btn.addEventListener('click', () => usarSkillPvpSlot(Number(btn.dataset.pvpSlot)));
+});
 
 window.addEventListener('resize', onResize);
 onResize();
@@ -4371,7 +4968,8 @@ window.addEventListener('keydown', (e) => {
   if (document.activeElement?.tagName === 'INPUT') return;
   if (e.code === 'KeyC') { if (cine) pararCinematica(); else iniciarCinematica(); }
   if (e.code === 'Escape') {
-    if (document.body.classList.contains('modo-reels')) setModoReels(false);
+    if (modalPvp?.classList.contains('aberto')) fecharArenaPvp();
+    else if (document.body.classList.contains('modo-reels')) setModoReels(false);
     else if (cine) pararCinematica();
   }
 });
@@ -4634,57 +5232,175 @@ function loop(agora) {
       }
     }
 
-    // Boss ativo (Andar 1: Lich · Andar 2: Rainha Aranha)
+    // Onda ativa (1: Mobs, 2: Guardiões, 3: Boss Principal)
+    const cfgBoss = getBossCfg();
     const bossObj = getBossAtivoObj();
     if (combateDungeon.vivo) {
       const atordoado = combateDungeon.atordoadoT > 0;
-      bossObj.atualizar(atordoado ? dt * 0.15 : dt, false);
-      if (combateDungeon.andar === 1) {
-        const stLich = bossLich.getEstadoFX();
-        vfxDungeon.auraAlmas(bossLich.root.position, dt, 'umbra', 1 + stLich.carga * 2.2, 1.3);
-        if (stLich.carga > 0.15) {
-          vfxDungeon.sugarEnergia(bossLich.getPontoOrbe(new THREE.Vector3()), dt, 'umbra', stLich.carga, 1.1);
+      if (combateDungeon.ondaAtual < 3) {
+        const dtAnim = atordoado ? dt * 0.15 : dt;
+        const shakeK = combateDungeon.flashDanoT > 0 ? (combateDungeon.flashDanoT / 0.22) : 0;
+        if (combateDungeon.flashDanoT > 0) {
+          combateDungeon.flashDanoT = Math.max(0, combateDungeon.flashDanoT - dt);
+        }
+        for (const m of mobsOndaAtivos) {
+          m.obj.animar(t + m.fase, !atordoado);
+          if (heroiDungeonObj && !atordoado) {
+            m.obj.root.rotation.y = Math.atan2(
+              heroiDungeonObj.root.position.x - m.basePos.x,
+              heroiDungeonObj.root.position.z - m.basePos.z
+            );
+          }
+          m.obj.root.position.x = m.basePos.x + (shakeK > 0 ? Math.sin(t * 75 + m.fase) * 0.12 * shakeK : 0);
+          m.obj.root.position.z = m.basePos.z - (shakeK > 0 ? 0.15 * shakeK : 0);
+        }
+
+        if (!atordoado && combateDungeon.playerVivo && mobsOndaAtivos.length > 0) {
+          combateDungeon.cdContraAtaque -= dtAnim;
+          if (combateDungeon.cdContraAtaque <= 0) {
+            const hxAtq = heroiDungeonObj ? heroiDungeonObj.root.position.x : 0;
+            const hzAtq = heroiDungeonObj ? heroiDungeonObj.root.position.z : 3.2;
+            const alvoChao = clampArenaPos(hxAtq, hzAtq);
+            if (combateDungeon.ondaAtual === 1) {
+              combateDungeon.cdContraAtaque = 3.0 + Math.random() * 1.0;
+              const raio = 1.85;
+              criarTelegrafoChao({
+                x: alvoChao.x,
+                z: alvoChao.z,
+                raio,
+                dur: TELEGRAFO_DUR,
+                onImpacto: (pos) => {
+                  sfx.pedras();
+                  vfxDungeon.ondaArea(pos, 2.2, 'umbra');
+                  tremer(0.2);
+                  if (jogadorDentroRaio(pos.x, pos.z, raio)) {
+                    aplicarDanoPlayer(26 + Math.random() * 12, { causa: 'onda1' });
+                  }
+                },
+              });
+            } else {
+              combateDungeon.cdContraAtaque = 2.4 + Math.random() * 0.9;
+              const raio = 2.35;
+              criarTelegrafoChao({
+                x: alvoChao.x,
+                z: alvoChao.z,
+                raio,
+                dur: TELEGRAFO_DUR,
+                onImpacto: (pos) => {
+                  sfx.pedras();
+                  vfxDungeon.ondaArea(pos, 3.0, 'solaris');
+                  vfxDungeon.rachaduras(pos, 2.4, 'solaris', 1.8);
+                  ondaEm(pos, 0.55);
+                  tremer(0.36);
+                  if (jogadorDentroRaio(pos.x, pos.z, raio)) {
+                    aplicarDanoPlayer(38 + Math.random() * 16, { causa: 'guardiao' });
+                  }
+                },
+              });
+            }
+          }
         }
       } else {
-        if (heroiDungeonObj && !atordoado) {
-          const angAlvo = Math.atan2(
-            heroiDungeonObj.root.position.x - bossAranha.root.position.x,
-            heroiDungeonObj.root.position.z - bossAranha.root.position.z
+        if (cfgBoss.voador) {
+          bossObj.atualizar(atordoado ? dt * 0.15 : dt, t);
+          if (heroiDungeonObj && !atordoado) {
+            const angAlvo = Math.atan2(
+              heroiDungeonObj.root.position.x - bossObj.root.position.x,
+              heroiDungeonObj.root.position.z - bossObj.root.position.z
+            );
+            let dAng = angAlvo - bossObj.root.rotation.y;
+            while (dAng > Math.PI) dAng -= Math.PI * 2;
+            while (dAng < -Math.PI) dAng += Math.PI * 2;
+            bossObj.root.rotation.y += dAng * Math.min(1, dt * 3.5);
+          }
+          vfxDungeon.auraAlmas(
+            bossObj.root.position,
+            dt,
+            combateDungeon.andar === 3 ? 'solaris' : 'umbra',
+            1.35,
+            1.45
           );
-          let dAng = angAlvo - bossAranha.root.rotation.y;
-          while (dAng > Math.PI) dAng -= Math.PI * 2;
-          while (dAng < -Math.PI) dAng += Math.PI * 2;
-          bossAranha.root.rotation.y += dAng * Math.min(1, dt * 3.5);
-        }
-        const stAranha = bossAranha.getEstadoFX();
-        vfxDungeon.auraAlmas(bossAranha.root.position, dt, 'umbra', 0.8 + stAranha.carga * 1.8, 1.45);
-        const presas = bossAranha.pontosFX?.presas;
-        if (presas && presas[0]) {
-          presas[0].getWorldPosition(_pontoArenaTmp);
-          vfxDungeon.gotejar(_pontoArenaTmp, dt, 0x8aff3a, 2.2, 'presa0');
-        }
-      }
-
-      if (combateDungeon.flashDanoT > 0) {
-        combateDungeon.flashDanoT = Math.max(0, combateDungeon.flashDanoT - dt);
-        const k = combateDungeon.flashDanoT / 0.22;
-        bossObj.root.position.x = arenaDungeon.centroBoss.x + Math.sin(t * 75) * 0.14 * k;
-        bossObj.root.position.z = arenaDungeon.centroBoss.z - 0.18 * k;
-      } else {
-        bossObj.root.position.copy(arenaDungeon.centroBoss);
-      }
-
-      if (!atordoado && combateDungeon.playerVivo) {
-        combateDungeon.cdContraAtaque -= dt;
-        if (combateDungeon.cdContraAtaque <= 0) {
+        } else {
+          bossObj.atualizar(atordoado ? dt * 0.15 : dt, false);
           if (combateDungeon.andar === 1) {
-            combateDungeon.cdContraAtaque = 3.2 + Math.random() * 1.3;
-            const golpes = ['raio', 'area', 'leque'];
-            bossLich.dispararAtaque(golpes[Math.floor(Math.random() * golpes.length)]);
+            const stLich = bossLich.getEstadoFX();
+            vfxDungeon.auraAlmas(bossLich.root.position, dt, 'umbra', 1 + stLich.carga * 2.2, 1.3);
+            if (stLich.carga > 0.15) {
+              vfxDungeon.sugarEnergia(bossLich.getPontoOrbe(new THREE.Vector3()), dt, 'umbra', stLich.carga, 1.1);
+            }
           } else {
-            combateDungeon.cdContraAtaque = 2.8 + Math.random() * 1.2;
-            const golpes = ['area', 'teia', 'investida', 'veneno'];
-            bossAranha.dispararAtaque(golpes[Math.floor(Math.random() * golpes.length)]);
+            if (heroiDungeonObj && !atordoado) {
+              const angAlvo = Math.atan2(
+                heroiDungeonObj.root.position.x - bossAranha.root.position.x,
+                heroiDungeonObj.root.position.z - bossAranha.root.position.z
+              );
+              let dAng = angAlvo - bossAranha.root.rotation.y;
+              while (dAng > Math.PI) dAng -= Math.PI * 2;
+              while (dAng < -Math.PI) dAng += Math.PI * 2;
+              bossAranha.root.rotation.y += dAng * Math.min(1, dt * 3.5);
+            }
+            const stAranha = bossAranha.getEstadoFX();
+            vfxDungeon.auraAlmas(bossAranha.root.position, dt, 'umbra', 0.8 + stAranha.carga * 1.8, 1.45);
+            const presas = bossAranha.pontosFX?.presas;
+            if (presas && presas[0]) {
+              presas[0].getWorldPosition(_pontoArenaTmp);
+              vfxDungeon.gotejar(_pontoArenaTmp, dt, 0x8aff3a, 2.2, 'presa0');
+            }
+          }
+        }
+
+        const yBaseBoss = arenaDungeon.centroBoss.y + (cfgBoss.voador ? 2.4 + Math.sin(t * 2.0) * 0.3 : 0);
+        if (combateDungeon.flashDanoT > 0) {
+          combateDungeon.flashDanoT = Math.max(0, combateDungeon.flashDanoT - dt);
+          const k = combateDungeon.flashDanoT / 0.22;
+          bossObj.root.position.x = arenaDungeon.centroBoss.x + Math.sin(t * 75) * 0.14 * k;
+          bossObj.root.position.y = yBaseBoss;
+          bossObj.root.position.z = arenaDungeon.centroBoss.z - 0.18 * k;
+        } else {
+          bossObj.root.position.set(arenaDungeon.centroBoss.x, yBaseBoss, arenaDungeon.centroBoss.z);
+        }
+
+        if (!atordoado && combateDungeon.playerVivo) {
+          combateDungeon.cdContraAtaque -= dt;
+          if (combateDungeon.cdContraAtaque <= 0) {
+            if (combateDungeon.andar === 1) {
+              combateDungeon.cdContraAtaque = 3.2 + Math.random() * 1.3;
+              const golpes = ['raio', 'area', 'leque'];
+              bossLich.dispararAtaque(golpes[Math.floor(Math.random() * golpes.length)]);
+            } else if (combateDungeon.andar === 2) {
+              combateDungeon.cdContraAtaque = 2.8 + Math.random() * 1.2;
+              const golpes = ['area', 'teia', 'investida', 'veneno'];
+              bossAranha.dispararAtaque(golpes[Math.floor(Math.random() * golpes.length)]);
+            } else {
+              const ehAurelion = combateDungeon.andar === 3;
+              combateDungeon.cdContraAtaque = 2.5 + Math.random() * 1.0;
+              const hxAtq = heroiDungeonObj ? heroiDungeonObj.root.position.x : 0;
+              const hzAtq = heroiDungeonObj ? heroiDungeonObj.root.position.z : 3.2;
+              const alvoChao = clampArenaPos(hxAtq, hzAtq);
+              const origemVoo = bossObj.root.position.clone().add(new THREE.Vector3(0, 0.5, 0.8));
+              const raio = 2.5;
+              sfx.esferaArcana();
+              vfxDungeon.projetil(origemVoo, alvoChao.clone().setY(0.5), ehAurelion ? 'solaris' : 'umbra', {
+                velocidade: Math.max(9, origemVoo.distanceTo(alvoChao) / 0.82),
+                tamanho: 1.35,
+              });
+              criarTelegrafoChao({
+                x: alvoChao.x,
+                z: alvoChao.z,
+                raio,
+                dur: TELEGRAFO_DUR,
+                onImpacto: (pos) => {
+                  sfx.pedras();
+                  vfxDungeon.ondaArea(pos, 3.4, ehAurelion ? 'solaris' : 'umbra');
+                  vfxDungeon.rachaduras(pos, 2.6, ehAurelion ? 'solaris' : 'umbra', 2.0);
+                  ondaEm(pos, 0.65);
+                  tremer(0.38);
+                  if (jogadorDentroRaio(pos.x, pos.z, raio)) {
+                    aplicarDanoPlayer(52 + Math.random() * 24, { causa: cfgBoss.id });
+                  }
+                },
+              });
+            }
           }
         }
       }

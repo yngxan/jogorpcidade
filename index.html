@@ -677,7 +677,8 @@
     body.hud-limpo #dialogo-prefeito,
     body.hud-limpo #gaveta-demo,
     body.hud-limpo #painel-missoes,
-    body.hud-limpo #painel-lateral {
+    body.hud-limpo #painel-lateral,
+    body.hud-limpo #modal-pvp {
       display: none !important;
     }
 
@@ -917,13 +918,21 @@
       font-size: 13px; font-weight: bold; color: #ffe9a8; letter-spacing: 0.6px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    .dung-onda-badge {
+      font-size: 10px; font-weight: bold; color: #66ffe0;
+      background: rgba(30, 18, 56, 0.92); border: 1px solid #66ffe0;
+      padding: 2px 6px; white-space: nowrap; flex-shrink: 0;
+    }
     .dung-andares {
-      display: flex; gap: 6px; margin-bottom: 6px;
+      display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px;
     }
     .dung-andar-btn {
-      flex: 1 1 0; padding: 4px 8px; font-size: 10px; font-weight: bold;
+      flex: 1 1 calc(50% - 5px); padding: 4px 7px; font-size: 10px; font-weight: bold;
       background: #171026; color: #b8a8d8; border: 1px solid #593a84;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    @media (min-width: 560px) {
+      .dung-andar-btn { flex: 1 1 0; }
     }
     .dung-andar-btn.ativo {
       background: #3b1c5e; color: #ffe9a8; border-color: #f0c456;
@@ -1069,15 +1078,37 @@
     body.modo-reels #pilula-rotina,
     body.modo-reels #dungeon-hud-topo,
     body.modo-reels #dungeon-vitoria,
+    body.modo-reels #modal-pvp,
     body.modo-reels #toast-eco {
       display: none !important;
     }
-    #btn-sair-reels {
+    #reels-mini-barra {
       display: none;
       position: fixed;
       top: 10px;
       right: 10px;
       z-index: 95;
+      align-items: center;
+      gap: 5px;
+    }
+    body.modo-reels #reels-mini-barra { display: flex; }
+    .reels-mini-btn {
+      padding: 4px 7px;
+      font-size: 12px;
+      line-height: 1;
+      background: rgba(12, 9, 22, 0.72);
+      color: #e8e2f0;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      opacity: 0.35;
+      transition: opacity 0.15s;
+    }
+    .reels-mini-btn:hover,
+    .reels-mini-btn:focus-visible {
+      opacity: 1;
+      border-color: #e8c97e;
+      color: #ffe9a8;
+    }
+    #btn-sair-reels {
       padding: 4px 8px;
       font-size: 10px;
       letter-spacing: 0.4px;
@@ -1087,13 +1118,87 @@
       opacity: 0.72;
     }
     #btn-sair-reels:hover { opacity: 1; border-color: #e8c97e; color: #ffe9a8; }
-    body.modo-reels #btn-sair-reels { display: block; }
+
+    /* Arena PvP 1v1 Modal Glass */
+    button.pvp-btn { background: #52202c; color: #ffe4dc; border-color: #e86b58; }
+    button.pvp-btn:hover { background: #702838; border-color: #ffe9a8; }
+    #modal-pvp {
+      display: none; position: fixed; inset: 0; z-index: 36;
+      background: rgba(6, 4, 14, 0.72);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      align-items: center; justify-content: center; padding: 12px;
+    }
+    #modal-pvp.aberto { display: flex; }
+    .pvp-box {
+      width: 470px; max-width: 96vw; max-height: 92vh; overflow-y: auto;
+      background: rgba(16, 12, 28, 0.86);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border: 2px solid #e8c97e; box-shadow: 0 8px 0 #06040a;
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .pvp-head {
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid rgba(232, 201, 126, 0.35); padding-bottom: 6px;
+    }
+    .pvp-tit { font-size: 13px; font-weight: bold; color: #ffe9a8; letter-spacing: 0.6px; }
+    .pvp-arena-vs {
+      display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center;
+    }
+    .pvp-lutador {
+      background: rgba(10, 8, 18, 0.75); border: 1px solid #564a70; padding: 7px 8px;
+    }
+    .pvp-lutador.solaris { border-color: #ff9c54; }
+    .pvp-lutador.umbra { border-color: #55ffe0; }
+    .pvp-lut-nome { font-size: 11px; font-weight: bold; color: #fff5d4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pvp-lut-meta { font-size: 9.5px; color: #b8aed0; margin: 2px 0 5px; }
+    .pvp-hp-wrap {
+      position: relative; width: 100%; height: 15px; background: #140c1c; border: 1px solid #6a568e; overflow: hidden;
+    }
+    .pvp-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #1d7a4a, #3ad084); transition: width 0.14s ease-out; }
+    .pvp-hp-fill.rival { background: linear-gradient(90deg, #9a2040, #e85848); }
+    .pvp-hp-txt {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 9px; font-weight: bold; color: #fff; text-shadow: 0 1px 0 #000;
+    }
+    .pvp-vs { font-size: 13px; font-weight: bold; color: #f0c456; }
+    .pvp-apostas { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pvp-aposta-btn { flex: 1 1 0; font-size: 10px; padding: 6px 6px; min-width: 90px; }
+    .pvp-aposta-btn.ativo { border-color: #f0c456; background: #3b2a16; color: #ffe9a8; }
+    .pvp-aposta-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .pvp-pote-info { font-size: 10px; color: #66ffe0; text-align: center; }
+    .pvp-skills { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .pvp-skill-btn {
+      position: relative; overflow: hidden; display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px; background: #1e1532; border-color: #7c58b8; font-size: 11px;
+    }
+    .pvp-skill-btn:hover:not(:disabled) { border-color: #ffe9a8; background: #2c2048; }
+    .pvp-skill-btn:disabled { opacity: 0.58; cursor: not-allowed; }
+    .pvp-skill-btn .skill-cd {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+      background: rgba(154, 92, 255, 0.34); pointer-events: none;
+    }
+    .pvp-skill-btn span { position: relative; z-index: 1; }
+    .pvp-log {
+      font-size: 10.5px; color: #f4eedc; min-height: 20px; text-align: center;
+      background: rgba(10, 8, 18, 0.65); border: 1px solid #463d5c; padding: 5px 8px;
+    }
+    .pvp-resultado {
+      display: none; flex-direction: column; gap: 6px; text-align: center;
+      background: rgba(24, 16, 40, 0.92); border: 1px solid #f0c456; padding: 8px 10px;
+    }
+    .pvp-resultado.aberto { display: flex; }
+    .pvp-res-acoes { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
   </style>
 </head>
 <body>
   <canvas id="cena"></canvas>
   <div id="rotulos-3d"></div>
-  <button type="button" id="btn-sair-reels" title="Sair do Modo Reels (ESC)">✕ Sair 9:16</button>
+  <div id="reels-mini-barra" aria-label="Controles rápidos Reels 9:16">
+    <button type="button" id="reels-btn-fase" class="reels-mini-btn" title="Alternar Manhã / Tarde / Noite">🌙</button>
+    <button type="button" id="reels-btn-cidade" class="reels-mini-btn" title="Ciclar Cidade (0 → 1K → 100K)">🏙</button>
+    <button type="button" id="reels-btn-cine" class="reels-mini-btn" title="Disparar Cinemática">🎬</button>
+    <button type="button" id="btn-sair-reels" title="Sair do Modo Reels (ESC)">✕ Sair 9:16</button>
+  </div>
   <button type="button" id="btn-olho-limpo" title="Ocultar HUD e rótulos secundários" aria-label="Alternar HUD limpa" aria-pressed="false">👁</button>
 
   <!-- Placar da Guerra & Navegação Limpa -->
@@ -1417,6 +1522,7 @@
     </div>
     <div class="demo-row">
       <button id="demo-ver-prefeitura" class="ouro">🏛 Ver Prefeitura</button>
+      <button id="demo-pvp" class="ouro">🏟 Arena PvP</button>
     </div>
   </div>
   <div id="toast-evolucao" role="status" aria-live="polite"></div>
@@ -1454,13 +1560,16 @@
     <div class="dung-topo-row">
       <span class="dung-boss-nome" id="dung-boss-nome">👑 LICH REI DA FENDA</span>
       <div class="dung-topo-acoes">
+        <span class="dung-onda-badge" id="dung-onda-badge">ONDA 1/3 · MOBS</span>
         <span class="dung-timer" id="dung-timer">⏱ 90s</span>
         <button id="btn-voltar-dungeon" class="ouro">← Mapa</button>
       </div>
     </div>
     <div class="dung-andares" id="dung-andares">
-      <button type="button" class="dung-andar-btn ativo" data-andar="1"><span class="lbl-desk">👑 Andar 1 · Lich (2200 HP)</span><span class="lbl-mob">👑 Lich · 2200</span></button>
-      <button type="button" class="dung-andar-btn" data-andar="2"><span class="lbl-desk">🕷 Andar 2 · Aranha (4800 HP)</span><span class="lbl-mob">🕷 Aranha · 4800</span></button>
+      <button type="button" class="dung-andar-btn ativo" data-andar="1"><span class="lbl-desk">👑 Lich (2200 HP)</span><span class="lbl-mob">👑 Lich</span></button>
+      <button type="button" class="dung-andar-btn" data-andar="2"><span class="lbl-desk">🕷 Aranha (4800 HP)</span><span class="lbl-mob">🕷 Aranha</span></button>
+      <button type="button" class="dung-andar-btn" data-andar="3"><span class="lbl-desk">🔥 Aurelion (3500 HP)</span><span class="lbl-mob">🔥 Aurelion</span></button>
+      <button type="button" class="dung-andar-btn" data-andar="4"><span class="lbl-desk">🌌 Malakor (3500 HP)</span><span class="lbl-mob">🌌 Malakor</span></button>
     </div>
     <div class="dung-hp-wrap">
       <div class="dung-hp-fill" id="dung-hp-fill"></div>
@@ -1487,6 +1596,57 @@
 
   <div id="dungeon-danos"></div>
 
+  <!-- Modal Glass Arena PvP 1v1 -->
+  <div id="modal-pvp" role="dialog" aria-label="Arena PvP 1v1">
+    <div class="pvp-box">
+      <div class="pvp-head">
+        <span class="pvp-tit">⚔ ARENA PVP 1v1 · COLISEU</span>
+        <button type="button" id="btn-fechar-pvp" style="padding:2px 8px; font-size:10px;">✕</button>
+      </div>
+      <div class="pvp-arena-vs">
+        <div class="pvp-lutador" id="pvp-card-heroi">
+          <div class="pvp-lut-nome" id="pvp-heroi-nome">@heroi</div>
+          <div class="pvp-lut-meta" id="pvp-heroi-meta">Nv.1 · Mago · Solaris</div>
+          <div class="pvp-hp-wrap">
+            <div class="pvp-hp-fill" id="pvp-heroi-hp-fill"></div>
+            <div class="pvp-hp-txt" id="pvp-heroi-hp-txt">240 / 240</div>
+          </div>
+        </div>
+        <div class="pvp-vs">VS</div>
+        <div class="pvp-lutador" id="pvp-card-rival">
+          <div class="pvp-lut-nome" id="pvp-rival-nome">Campeão Rival</div>
+          <div class="pvp-lut-meta" id="pvp-rival-meta">Nv.1 · Guerreiro · Umbra</div>
+          <div class="pvp-hp-wrap">
+            <div class="pvp-hp-fill rival" id="pvp-rival-hp-fill"></div>
+            <div class="pvp-hp-txt" id="pvp-rival-hp-txt">260 / 260</div>
+          </div>
+        </div>
+      </div>
+      <div class="pvp-apostas" id="pvp-apostas">
+        <button type="button" class="pvp-aposta-btn ativo" data-aposta="0">Treino (0 Ouro)</button>
+        <button type="button" class="pvp-aposta-btn" data-aposta="25">25 Ouro</button>
+        <button type="button" class="pvp-aposta-btn" data-aposta="50">50 Ouro</button>
+      </div>
+      <div class="pvp-pote-info" id="pvp-pote-info">Treino amistoso · +40 Pontos pro Clã ao vencer</div>
+      <button type="button" id="btn-pvp-iniciar" class="ouro" style="width:100%; padding:8px; font-size:12px;">⚔ INICIAR DUELO</button>
+      <div class="pvp-skills" id="pvp-skills" style="display:none;">
+        <button type="button" class="pvp-skill-btn" data-pvp-slot="0"><span class="skill-cd"></span><span class="pvp-sk-nom">Skill 1</span><span class="pvp-sk-cd">1s</span></button>
+        <button type="button" class="pvp-skill-btn" data-pvp-slot="1"><span class="skill-cd"></span><span class="pvp-sk-nom">Skill 2</span><span class="pvp-sk-cd">3s</span></button>
+        <button type="button" class="pvp-skill-btn" data-pvp-slot="2"><span class="skill-cd"></span><span class="pvp-sk-nom">Skill 3</span><span class="pvp-sk-cd">5s</span></button>
+        <button type="button" class="pvp-skill-btn" data-pvp-slot="3"><span class="skill-cd"></span><span class="pvp-sk-nom">Skill 4</span><span class="pvp-sk-cd">8s</span></button>
+      </div>
+      <div class="pvp-log" id="pvp-log">Escolha sua aposta e entre na arena!</div>
+      <div class="pvp-resultado" id="pvp-resultado">
+        <div class="dung-vit-tit" id="pvp-res-tit">🏆 VITÓRIA NA ARENA!</div>
+        <div class="dung-vit-sub" id="pvp-res-sub">+40 Pontos pro Clã</div>
+        <div class="pvp-res-acoes">
+          <button type="button" id="btn-pvp-card" class="acao">📸 Card 9:16</button>
+          <button type="button" id="btn-pvp-revanche" class="ouro">🔄 Revanche</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Grimório de Missões Diárias -->
   <div id="painel-missoes" role="dialog" aria-label="Missões Diárias">
     <div class="missoes-head">
@@ -1505,6 +1665,7 @@
       <button id="btn-ir-minha-casa" class="ouro"><span class="lbl-desk">🏠 Minha Casa</span><span class="lbl-mob">🏠 Casa</span></button>
       <button id="btn-seguir-boneco"><span class="lbl-desk">👁 Seguir Meu Boneco</span><span class="lbl-mob">👁 Seguir</span></button>
       <button id="btn-entrar-dungeon" class="dungeon-btn">⚔ Dungeon</button>
+      <button id="btn-abrir-pvp" class="pvp-btn">🏟 PvP</button>
       <button id="btn-missoes" class="missao-btn">📜 Missões <span id="badge-missoes" class="btn-badge" style="display:none;">0</span></button>
       <button id="btn-falar-prefeito" class="acao">💬 Prefeito</button>
       <button id="btn-trocar-arroba"><span class="lbl-desk">🔍 Buscar @</span><span class="lbl-mob">🔍 @</span></button>

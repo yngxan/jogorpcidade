@@ -16,6 +16,7 @@ import {
 } from './layoutIlha.js';
 import { criarChunksCidade } from './chunksCidade.js';
 import { criarInfraestruturaReinos, calcularNivelPorPop } from './infraestrutura.js';
+import { criarSistemaCombateMundo } from './combateMundo.js';
 
 function criarTelhadoDuasAguas(largura, profundidade, altura, matTelhado, matFrontao, matMadeira) {
   const g = new THREE.Group();
@@ -115,6 +116,11 @@ export function criarMapaMuralha(opcoes = {}) {
     const m = { id, texto, pos: pos.clone(), estilo, ativo: true };
     marcadores.push(m);
     return m;
+  }
+
+  function registrarAlvoClick(alvo) {
+    if (alvo) alvosClick.push(alvo);
+    return alvo;
   }
 
   // =======================================================
@@ -1152,6 +1158,9 @@ export function criarMapaMuralha(opcoes = {}) {
 
   ilhaSolarisMesh.atualizar(raioAtualSol);
   ilhaUmbraMesh.atualizar(raioAtualUmb);
+
+  const combateMundo = criarSistemaCombateMundo(grupo, null, registrarMarcador, registrarAlvoClick);
+  combateMundo.setRaiosIlha(raioAtualSol, raioAtualUmb);
 
   const beaconGrupo = new THREE.Group();
   beaconGrupo.visible = false;
@@ -2622,6 +2631,8 @@ export function criarMapaMuralha(opcoes = {}) {
     const ehNoite = estado.periodo === 'noite' || luzAtual.estrelas > 0.45;
     chunksCidade.atualizarCamera(cameraOpt || null, alvoFoco, ehNoite);
     infra.atualizarAnimacao(dt, t, ehNoite);
+    combateMundo.setRaiosIlha(raioAtualSol, raioAtualUmb);
+    combateMundo.atualizar(dt, t, cameraOpt ? cameraOpt.position : alvoFoco, ehNoite);
 
     const pulsoEspuma = Math.sin(t * 2.1);
     espumaCentral.scale.set(1 + pulsoEspuma * 0.012, 1, 1 + pulsoEspuma * 0.012);
@@ -2886,6 +2897,9 @@ export function criarMapaMuralha(opcoes = {}) {
     atualizarCamera,
     entradaDungeon,
     posDungeon,
+    abaterMobFloresta: (mobId) => combateMundo.abaterMob(mobId),
+    posArenaPvp: new THREE.Vector3(0, 0, 20),
+    combateMundo,
     atualizar,
   };
 }
