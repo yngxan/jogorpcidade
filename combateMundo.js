@@ -6,7 +6,6 @@
 //   * 16 Mobs Selvagens na borda da floresta (8 Solaris + 8 Umbra) com culling > 75m e respawn 12s
 import * as THREE from './vendor/three.module.min.js';
 import { matPS1, meshPS1, uvCaixa } from './ps1.js';
-import { minAbsXLeque } from './layoutIlha.js';
 
 const NOOP_RAYCAST = () => {};
 
@@ -367,11 +366,11 @@ export function criarBossVoador(tipo = 'aurelion') {
 }
 
 // ============================================================================
-// 2. ARENA PVP / COLISEU DA ILHA CENTRAL (0, 0, +20)
+// 2. ARENA PVP / COLISEU DA ILHA ÚNICA (0, 0, +24)
 // ============================================================================
 function criarColiseuPvP(grupoMapa, registrarMarcador, registrarAlvoClick) {
   const arena = new THREE.Group();
-  arena.position.set(0, 0, 20);
+  arena.position.set(0, 0, 24);
 
   const matPedra = matPS1(0x7c7482, 'pedra');
   const matPedraEsc = matPS1(0x4b4454, 'pedra');
@@ -490,7 +489,7 @@ function criarColiseuPvP(grupoMapa, registrarMarcador, registrarAlvoClick) {
   grupoMapa.add(arena);
   if (registrarAlvoClick) registrarAlvoClick(hitbox);
   if (registrarMarcador) {
-    registrarMarcador('arena_pvp', '⚔ ARENA PVP', new THREE.Vector3(0, 5.2, 20), 'dungeon');
+    registrarMarcador('arena_pvp', '⚔ ARENA PVP', new THREE.Vector3(0, 5.2, 24), 'dungeon');
   }
 
   function atualizar(t, ehNoite) {
@@ -867,7 +866,7 @@ export function criarSistemaCombateMundo(grupoMapa, texPS1, registrarMarcador, r
   grupoMapa.add(aurelion.grupo);
   if (registrarAlvoClick) registrarAlvoClick(hitAurelion);
   const marcAurelion = registrarMarcador
-    ? registrarMarcador('boss_aurelion', '🔥 AURELION · BOSS SOLARIS', new THREE.Vector3(-80, 21.5, 22), 'obra_sol')
+    ? registrarMarcador('boss_aurelion', '🔥 AURELION · BOSS SOLARIS', new THREE.Vector3(-32, 21.5, 16), 'obra_sol')
     : null;
 
   const malakor = criarBossVoador('malakor');
@@ -882,16 +881,16 @@ export function criarSistemaCombateMundo(grupoMapa, texPS1, registrarMarcador, r
   grupoMapa.add(malakor.grupo);
   if (registrarAlvoClick) registrarAlvoClick(hitMalakor);
   const marcMalakor = registrarMarcador
-    ? registrarMarcador('boss_malakor', '🌌 MALAKOR · BOSS UMBRA', new THREE.Vector3(80, 21.5, -22), 'obra_umb')
+    ? registrarMarcador('boss_malakor', '🌌 MALAKOR · BOSS UMBRA', new THREE.Vector3(32, 21.5, -16), 'obra_umb')
     : null;
 
   const bosses = [
     {
       id: 'aurelion',
       obj: aurelion,
-      cx: -80,
+      cx: -32,
       cz: 0,
-      raio: 22,
+      raio: 16,
       velAng: 0.28,
       fase: 0.4,
       yBase: 18.5,
@@ -901,9 +900,9 @@ export function criarSistemaCombateMundo(grupoMapa, texPS1, registrarMarcador, r
     {
       id: 'malakor',
       obj: malakor,
-      cx: 80,
+      cx: 32,
       cz: 0,
-      raio: 22,
+      raio: 16,
       velAng: -0.26,
       fase: 2.4,
       yBase: 18.5,
@@ -947,32 +946,33 @@ export function criarSistemaCombateMundo(grupoMapa, texPS1, registrarMarcador, r
     }
   }
 
-  // 4) 16 Mobs Selvagens na borda da floresta (8 por ilha)
+  // 4) 16 Mobs Selvagens na borda da floresta externa da ilha única (8 Solaris + 8 Umbra)
   const instanciarMob = criarFabricaMobs();
-  const raiosIlha = { solaris: 80, umbra: 80 };
+  const raiosIlha = { solaris: 46, umbra: 46 };
 
   function sortearPontoFloresta(faccao) {
     const ehUmb = faccao === 'umbra';
     const lado = ehUmb ? 1 : -1;
-    const cx = lado * 80;
-    const raioMax = raiosIlha[faccao];
-    const rMin = Math.max(46, raioMax - 28);
-    const rMax = Math.max(58, raioMax - 9);
+    const raioMax = Math.max(raiosIlha.solaris, raiosIlha.umbra);
+    const rMin = Math.max(36, raioMax - 30);
+    const rMax = Math.max(43, raioMax - 6);
 
-    for (let tent = 0; tent < 30; tent++) {
-      // Setores da floresta externa (evitando o canal da ponte)
+    for (let tent = 0; tent < 36; tent++) {
+      // Setores da floresta externa centrada em (0, 0), longe da Muralha (x = 0)
       const angBase = ehUmb
-        ? (Math.random() - 0.5) * Math.PI * 1.18
-        : Math.PI + (Math.random() - 0.5) * Math.PI * 1.18;
+        ? (Math.random() - 0.5) * Math.PI * 0.84
+        : Math.PI + (Math.random() - 0.5) * Math.PI * 0.84;
       const dist = rMin + Math.random() * (rMax - rMin);
-      const x = cx + Math.cos(angBase) * dist;
+      const x = Math.cos(angBase) * dist;
       const z = Math.sin(angBase) * dist;
-      if (Math.abs(x) < minAbsXLeque(z) + 8) continue;
-      // Longe da baía/porto (±84, 28)
-      if (Math.hypot(x - lado * 84, z - 28) < 22) continue;
+      const ax = Math.abs(x);
+      if (ax < 14) continue;
+      // Longe da Fazenda (±28, 12) e Porto/Baía Sul (±28, 32..72)
+      if (ax >= 20 && ax <= 54 && z >= 4 && z <= 25) continue;
+      if (ax >= 16 && ax <= 42 && z >= 26 && z <= 74) continue;
       return { x, z };
     }
-    return { x: cx + lado * (rMin + 8), z: (Math.random() - 0.5) * 40 };
+    return { x: lado * (rMin + 4), z: (Math.random() > 0.5 ? 1 : -1) * (20 + Math.random() * 14) };
   }
 
   const mobs = [];

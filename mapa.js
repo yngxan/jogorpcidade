@@ -1,8 +1,7 @@
-// Mapa 3D PS1 HD Dark Fantasy · Arquipélago de 3 Ilhas + 2 Pontes Colossais + Engine de Chunks
-// - Ilha Central Cívica (raio 36): Prefeitura monumental + @prefeito + Entrada da Dungeon (0, -22)
-// - 2 Pontes Colossais (x = ±36..±60) com Portões-Muralha em x = ±48 (destrutíveis na Guerra)
-// - Ilha Solaris (-80, 0) e Ilha Umbra (+80, 0) com expansão orgânica em leque + Chunks 32×32m + Super-Chunks 128×128m
-// - Água animada no Shader GPU + Sombra móvel com snap de 2m + Culling de NPCs > 65m
+// Mapa 3D PS1 HD Dark Fantasy · Ilha Contínua Única + Muralha Divisória (x = 0) + Engine de Chunks
+// - Ilha única centrada em (0, 0) com Prefeitura Lv.1->Lv.8 no centro, Dungeon (0, -24) e Coliseu PvP (0, +24)
+// - Muralha Divisória no eixo x = 0 (norte e sul, destrutível na Guerra) separando Solaris (Oeste) e Umbra (Leste)
+// - Chunks 32×32m + Super-Chunks 128×128m (100K casas) + Água GPU + Sombra móvel snap 2m
 import * as THREE from './vendor/three.module.min.js';
 import { matPS1, meshPS1 } from './ps1.js';
 import { criarPersonagem } from './personagens.js';
@@ -10,9 +9,7 @@ import { criarPrefeito, criarSkin } from './skins3d.js';
 import { criarEntradaDungeon } from './dungeon3d.js';
 import {
   obterLayoutArquipelago,
-  ARQUIPELAGO_CONFIG,
   VAGAS_PADRAO,
-  minAbsXLeque,
 } from './layoutIlha.js';
 import { criarChunksCidade } from './chunksCidade.js';
 import { criarInfraestruturaReinos, calcularNivelPorPop } from './infraestrutura.js';
@@ -62,8 +59,6 @@ export function criarMapaMuralha(opcoes = {}) {
   if (vfx) grupo.add(vfx.grupo);
 
   const layout = obterLayoutArquipelago();
-  const R_CENTRAL = ARQUIPELAGO_CONFIG.R_CENTRAL;
-  const PONTE_LARGURA = ARQUIPELAGO_CONFIG.PONTE_LARGURA;
 
   const posLanternas = [];
   const fogosEscola = [];
@@ -73,9 +68,8 @@ export function criarMapaMuralha(opcoes = {}) {
   const alvosClick = [];
 
   // Materiais PS1 HD
-  const matGramaSol = matPS1(0x4b5c34, 'chao_pedra');
-  const matGramaUmb = matPS1(0x2a4542, 'chao_pedra');
-  const matGramaCentral = matPS1(0x44563a, 'chao_pedra');
+  const matGramaUnica = matPS1(0xffffff, 'chao_pedra');
+  matGramaUnica.vertexColors = true;
   const matTerra = matPS1(0x755c43, 'chao_pedra');
   const matCalcada = matPS1(0x887f82, 'chao_pedra');
   const matPedra = matPS1(0x7d7580, 'pedra');
@@ -153,92 +147,25 @@ export function criarMapaMuralha(opcoes = {}) {
   grupo.add(planoAgua);
 
   // =======================================================
-  // 2. ILHA CENTRAL CÍVICA ((0, 0), RAIO 36) + PENHASCO + ESPUMA
+  // 2. ILHA CONTÍNUA ÚNICA CENTRADA EM (0, 0) + PENHASCO + ESPUMA
+  //    Vertex colors suaves: Solaris (Oeste) <-> Centro <-> Umbra (Leste)
   // =======================================================
-  function criarMalhaSetores(posicoes, mat, metro) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
-    const m = meshPS1(geo, mat, metro, { castShadow: false });
-    m.userData.naoAgrupar = true;
-    return m;
-  }
-
-  const N_ANG_CENTRAL = 40;
-  const posTopoCentral = [];
-  const posPenhascoCentral = [];
-  const posEspumaCentral = [];
-  function raioCentral(ang) {
-    const cristaPonte = 1.6 * Math.exp(-Math.pow(Math.sin(ang) / 0.16, 2));
-    return R_CENTRAL + cristaPonte + Math.sin(ang * 5 + 0.4) * 0.75 + Math.cos(ang * 3 - 0.7) * 0.65;
-  }
-  for (let i = 0; i < N_ANG_CENTRAL; i++) {
-    const a0 = (i / N_ANG_CENTRAL) * Math.PI * 2;
-    const a1 = ((i + 1) / N_ANG_CENTRAL) * Math.PI * 2;
-    const r0 = raioCentral(a0);
-    const r1 = raioCentral(a1);
-    const pC = [0, 0, 0];
-    const i0 = [Math.cos(a0) * r0 * 0.56, 0, Math.sin(a0) * r0 * 0.56];
-    const i1 = [Math.cos(a1) * r1 * 0.56, 0, Math.sin(a1) * r1 * 0.56];
-    const b0 = [Math.cos(a0) * r0, 0, Math.sin(a0) * r0];
-    const b1 = [Math.cos(a1) * r1, 0, Math.sin(a1) * r1];
-    pushTri(posTopoCentral, pC, i1, i0);
-    pushTri(posTopoCentral, i0, i1, b1);
-    pushTri(posTopoCentral, i0, b1, b0);
-
-    const j0 = Math.sin(i * 2.3) * 0.16;
-    const j1 = Math.sin((i + 1) * 2.3) * 0.16;
-    const m0 = [Math.cos(a0) * r0 * 1.05, -0.82 + j0, Math.sin(a0) * r0 * 1.05];
-    const m1 = [Math.cos(a1) * r1 * 1.05, -0.82 + j1, Math.sin(a1) * r1 * 1.05];
-    const f0 = [Math.cos(a0) * r0 * 1.14, -2.8, Math.sin(a0) * r0 * 1.14];
-    const f1 = [Math.cos(a1) * r1 * 1.14, -2.8, Math.sin(a1) * r1 * 1.14];
-    pushTri(posPenhascoCentral, b0, b1, m1);
-    pushTri(posPenhascoCentral, b0, m1, m0);
-    pushTri(posPenhascoCentral, m0, m1, f1);
-    pushTri(posPenhascoCentral, m0, f1, f0);
-
-    const eIn0 = [Math.cos(a0) * r0 * 1.06, 0, Math.sin(a0) * r0 * 1.06];
-    const eIn1 = [Math.cos(a1) * r1 * 1.06, 0, Math.sin(a1) * r1 * 1.06];
-    const eOut0 = [Math.cos(a0) * r0 * 1.13, 0, Math.sin(a0) * r0 * 1.13];
-    const eOut1 = [Math.cos(a1) * r1 * 1.13, 0, Math.sin(a1) * r1 * 1.13];
-    pushTri(posEspumaCentral, eIn0, eIn1, eOut1);
-    pushTri(posEspumaCentral, eIn0, eOut1, eOut0);
-  }
-  const meshCentralTopo = criarMalhaSetores(posTopoCentral, matGramaCentral, 2.5);
-  const meshCentralPenhasco = criarMalhaSetores(posPenhascoCentral, matPedraEscura, 1.8);
-  const geoEspCentral = new THREE.BufferGeometry();
-  geoEspCentral.setAttribute('position', new THREE.Float32BufferAttribute(posEspumaCentral, 3));
-  const espumaCentral = new THREE.Mesh(geoEspCentral, matEspuma);
-  espumaCentral.position.y = -1.14;
-  espumaCentral.userData.naoAgrupar = true;
-  grupo.add(meshCentralTopo, meshCentralPenhasco, espumaCentral);
-
-  // Calçadas da Ilha Central (cruz ligando Prefeitura, Pontes, Dungeon e Arena Sul)
-  const calcadaCentralEW = meshPS1(new THREE.BoxGeometry(74, 0.06, 4.6), matCalcada, 1.5, { castShadow: false });
-  calcadaCentralEW.position.set(0, 0.03, 0);
-  const calcadaCentralNS = meshPS1(new THREE.BoxGeometry(4.2, 0.06, 52), matCalcada, 1.5, { castShadow: false });
-  calcadaCentralNS.position.set(0, 0.03, -1);
-  const pracaArenaSul = meshPS1(new THREE.CylinderGeometry(7.2, 7.6, 0.08, 12), matCalcada, 1.4, { castShadow: false });
-  pracaArenaSul.position.set(0, 0.04, 20);
-  grupo.add(calcadaCentralEW, calcadaCentralNS, pracaArenaSul);
-
-  // =======================================================
-  // 3. ILHAS SOLARIS (-80, 0) E UMBRA (+80, 0) DINÂMICAS EM LEQUE
-  // =======================================================
-  function criarIlhaDinamica(faccao, matTopo) {
-    const lado = faccao === 'umbra' ? 1 : -1;
-    const cx = lado * 80;
-    const N_ANG = 72;
-    const trisTopo = N_ANG * 3;
+  function criarIlhaContinuaUnica(matTopo) {
+    const N_ANG = 80;
+    const trisTopo = N_ANG * 5; // 3 anéis: centro->r1 (1), r1->r2 (2), r2->borda (2)
     const trisPen = N_ANG * 4;
     const trisEsp = N_ANG * 2;
 
     const arrTopo = new Float32Array(trisTopo * 9);
+    const arrColTopo = new Float32Array(trisTopo * 9);
     const arrPen = new Float32Array(trisPen * 9);
     const arrEsp = new Float32Array(trisEsp * 9);
 
     const geoTopo = new THREE.BufferGeometry();
     const attrTopo = new THREE.BufferAttribute(arrTopo, 3);
+    const attrColTopo = new THREE.BufferAttribute(arrColTopo, 3);
     geoTopo.setAttribute('position', attrTopo);
+    geoTopo.setAttribute('color', attrColTopo);
 
     const geoPen = new THREE.BufferGeometry();
     const attrPen = new THREE.BufferAttribute(arrPen, 3);
@@ -247,6 +174,11 @@ export function criarMapaMuralha(opcoes = {}) {
     const geoEsp = new THREE.BufferGeometry();
     const attrEsp = new THREE.BufferAttribute(arrEsp, 3);
     geoEsp.setAttribute('position', attrEsp);
+
+    const uvT = new Float32Array(trisTopo * 3 * 2);
+    const uvP = new Float32Array(trisPen * 3 * 2);
+    geoTopo.setAttribute('uv', new THREE.BufferAttribute(uvT, 2));
+    geoPen.setAttribute('uv', new THREE.BufferAttribute(uvP, 2));
 
     const meshTopo = new THREE.Mesh(geoTopo, matTopo);
     meshTopo.receiveShadow = true;
@@ -269,6 +201,10 @@ export function criarMapaMuralha(opcoes = {}) {
     const dirX = new Float32Array(N_ANG);
     const dirZ = new Float32Array(N_ANG);
 
+    const corSol = [0x4b / 255, 0x5c / 255, 0x34 / 255];
+    const corCen = [0x44 / 255, 0x56 / 255, 0x3a / 255];
+    const corUmb = [0x2a / 255, 0x45 / 255, 0x42 / 255];
+
     let raioAplicado = -1;
 
     function escreverTri(arr, off, ax, ay, az, bxv, byv, bzv, cxv, cyv, czv) {
@@ -278,90 +214,80 @@ export function criarMapaMuralha(opcoes = {}) {
       return off + 9;
     }
 
-    function calcularRaioAngulo(ang, raio, xPivot) {
-      const ca = Math.cos(ang);
-      const sa = Math.sin(ang);
-      const dx0 = xPivot - cx;
-      const disc = Math.max(0, dx0 * dx0 * (ca * ca - 1) + raio * raio);
-      let tMin = -dx0 * ca + Math.sqrt(disc);
-
-      // Interseção com a fronteira em leque |x| >= minAbsXLeque(z)
-      if (lado < 0) {
-        if (ca > 0.0001) {
-          const tLin = (-60 - xPivot) / ca;
-          if (tLin > 0 && Math.abs(tLin * sa) <= 55) tMin = Math.min(tMin, tLin);
-        }
-        const denomPos = ca + 0.22 * sa;
-        if (denomPos > 0.0001) {
-          const tPos = (-60 + 12.1 - xPivot) / denomPos;
-          if (tPos > 0 && tPos * sa >= 55) tMin = Math.min(tMin, tPos);
-        }
-        const denomNeg = ca - 0.22 * sa;
-        if (denomNeg > 0.0001) {
-          const tNeg = (-60 + 12.1 - xPivot) / denomNeg;
-          if (tNeg > 0 && tNeg * sa <= -55) tMin = Math.min(tMin, tNeg);
-        }
-      } else {
-        if (ca < -0.0001) {
-          const tLin = (60 - xPivot) / ca;
-          if (tLin > 0 && Math.abs(tLin * sa) <= 55) tMin = Math.min(tMin, tLin);
-        }
-        const denomPos = ca - 0.22 * sa;
-        if (denomPos < -0.0001) {
-          const tPos = (60 - 12.1 - xPivot) / denomPos;
-          if (tPos > 0 && tPos * sa >= 55) tMin = Math.min(tMin, tPos);
-        }
-        const denomNeg = ca + 0.22 * sa;
-        if (denomNeg < -0.0001) {
-          const tNeg = (60 - 12.1 - xPivot) / denomNeg;
-          if (tNeg > 0 && tNeg * sa <= -55) tMin = Math.min(tMin, tNeg);
-        }
+    function corPorX(x) {
+      if (x <= -22) return corSol;
+      if (x >= 22) return corUmb;
+      if (x < 0) {
+        const s = (x + 22) / 22;
+        const k = s * s * (3 - 2 * s);
+        return [
+          corSol[0] + (corCen[0] - corSol[0]) * k,
+          corSol[1] + (corCen[1] - corSol[1]) * k,
+          corSol[2] + (corCen[2] - corSol[2]) * k,
+        ];
       }
+      const s = x / 22;
+      const k = s * s * (3 - 2 * s);
+      return [
+        corCen[0] + (corUmb[0] - corCen[0]) * k,
+        corCen[1] + (corUmb[1] - corCen[1]) * k,
+        corCen[2] + (corUmb[2] - corCen[2]) * k,
+      ];
+    }
 
-      const px = xPivot + tMin * ca;
-      const pz = tMin * sa;
-      // Ondulação orgânica sutil apenas na costa externa (longe da borda da ponte)
-      const distCanal = Math.abs(px) - minAbsXLeque(pz);
-      const wobK = Math.min(1, Math.max(0, (distCanal - 4) / 14));
-      const wob = 1 + wobK * (Math.sin(ang * 5 + lado) * 0.02 + Math.cos(ang * 9 - 0.6) * 0.012);
-      const tFinal = tMin * wob;
-      return { px: xPivot + tFinal * ca, pz: tFinal * sa, ca, sa };
+    function escreverCorTri(arr, off, x0, x1, x2) {
+      const c0 = corPorX(x0);
+      const c1 = corPorX(x1);
+      const c2 = corPorX(x2);
+      arr[off] = c0[0]; arr[off + 1] = c0[1]; arr[off + 2] = c0[2];
+      arr[off + 3] = c1[0]; arr[off + 4] = c1[1]; arr[off + 5] = c1[2];
+      arr[off + 6] = c2[0]; arr[off + 7] = c2[1]; arr[off + 8] = c2[2];
+      return off + 9;
     }
 
     function atualizar(raio) {
       if (Math.abs(raio - raioAplicado) < 0.15) return;
       raioAplicado = raio;
 
-      const xPivot = lado * (80 + raio * 0.18);
       for (let i = 0; i < N_ANG; i++) {
         const ang = (i / N_ANG) * Math.PI * 2;
-        const pt = calcularRaioAngulo(ang, raio, xPivot);
-        bx[i] = pt.px;
-        bz[i] = pt.pz;
-        dirX[i] = pt.ca;
-        dirZ[i] = pt.sa;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const wob = 1 + Math.sin(ang * 5 + 0.4) * 0.02 + Math.cos(ang * 9 - 0.6) * 0.012;
+        const r = raio * wob;
+        bx[i] = ca * r;
+        bz[i] = sa * r;
+        dirX[i] = ca;
+        dirZ[i] = sa;
       }
 
-      let oT = 0, oP = 0, oE = 0;
+      const f1 = Math.min(0.32, 24 / Math.max(46, raio));
+      const f2 = 0.64;
+
+      let oT = 0, oC = 0, oP = 0, oE = 0;
       for (let i = 0; i < N_ANG; i++) {
         const j = (i + 1) % N_ANG;
         const bx0 = bx[i], bz0 = bz[i];
         const bx1 = bx[j], bz1 = bz[j];
 
-        const mx0 = xPivot + (bx0 - xPivot) * 0.62;
-        const mz0 = bz0 * 0.62;
-        const mx1 = xPivot + (bx1 - xPivot) * 0.62;
-        const mz1 = bz1 * 0.62;
+        const i0x = bx0 * f1, i0z = bz0 * f1;
+        const i1x = bx1 * f1, i1z = bz1 * f1;
+        const m0x = bx0 * f2, m0z = bz0 * f2;
+        const m1x = bx1 * f2, m1z = bz1 * f2;
 
-        if (lado < 0) {
-          oT = escreverTri(arrTopo, oT, xPivot, 0, 0, mx1, 0, mz1, mx0, 0, mz0);
-          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, mx1, 0, mz1, bx1, 0, bz1);
-          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, bx1, 0, bz1, bx0, 0, bz0);
-        } else {
-          oT = escreverTri(arrTopo, oT, xPivot, 0, 0, mx1, 0, mz1, mx0, 0, mz0);
-          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, mx1, 0, mz1, bx1, 0, bz1);
-          oT = escreverTri(arrTopo, oT, mx0, 0, mz0, bx1, 0, bz1, bx0, 0, bz0);
-        }
+        // Anel 0: centro -> f1
+        oT = escreverTri(arrTopo, oT, 0, 0, 0, i1x, 0, i1z, i0x, 0, i0z);
+        oC = escreverCorTri(arrColTopo, oC, 0, i1x, i0x);
+        // Anel 1: f1 -> f2
+        oT = escreverTri(arrTopo, oT, i0x, 0, i0z, i1x, 0, i1z, m1x, 0, m1z);
+        oC = escreverCorTri(arrColTopo, oC, i0x, i1x, m1x);
+        oT = escreverTri(arrTopo, oT, i0x, 0, i0z, m1x, 0, m1z, m0x, 0, m0z);
+        oC = escreverCorTri(arrColTopo, oC, i0x, m1x, m0x);
+        // Anel 2: f2 -> borda
+        oT = escreverTri(arrTopo, oT, m0x, 0, m0z, m1x, 0, m1z, bx1, 0, bz1);
+        oC = escreverCorTri(arrColTopo, oC, m0x, m1x, bx1);
+        oT = escreverTri(arrTopo, oT, m0x, 0, m0z, bx1, 0, bz1, bx0, 0, bz0);
+        oC = escreverCorTri(arrColTopo, oC, m0x, bx1, bx0);
 
         const j0 = Math.sin(i * 2.7) * 0.18;
         const j1 = Math.sin(j * 2.7) * 0.18;
@@ -384,26 +310,6 @@ export function criarMapaMuralha(opcoes = {}) {
         oE = escreverTri(arrEsp, oE, eIn0x, 0, eIn0z, eOut1x, 0, eOut1z, eOut0x, 0, eOut0z);
       }
 
-      // Atualiza UVs proporcionais ao mundo (sem distorção PS1)
-      geoTopo.computeVertexNormals();
-      geoPen.computeVertexNormals();
-      attrTopo.needsUpdate = true;
-      attrPen.needsUpdate = true;
-      attrEsp.needsUpdate = true;
-      geoTopo.computeBoundingSphere();
-      geoPen.computeBoundingSphere();
-      geoEsp.computeBoundingSphere();
-    }
-
-    // Cria UV planar inicial em coordenadas mundo (atualizado por frame apenas quando muda)
-    const uvT = new Float32Array(trisTopo * 3 * 2);
-    const uvP = new Float32Array(trisPen * 3 * 2);
-    geoTopo.setAttribute('uv', new THREE.BufferAttribute(uvT, 2));
-    geoPen.setAttribute('uv', new THREE.BufferAttribute(uvP, 2));
-
-    function atualizarComUV(raio) {
-      if (Math.abs(raio - raioAplicado) < 0.15) return;
-      atualizar(raio);
       for (let i = 0; i < trisTopo * 3; i++) {
         uvT[i * 2] = arrTopo[i * 3] / 2.6;
         uvT[i * 2 + 1] = arrTopo[i * 3 + 2] / 2.6;
@@ -412,102 +318,140 @@ export function criarMapaMuralha(opcoes = {}) {
         uvP[i * 2] = (arrPen[i * 3] + arrPen[i * 3 + 2]) / 1.8;
         uvP[i * 2 + 1] = arrPen[i * 3 + 1] / 1.8;
       }
+
+      geoTopo.computeVertexNormals();
+      geoPen.computeVertexNormals();
+      attrTopo.needsUpdate = true;
+      attrColTopo.needsUpdate = true;
+      attrPen.needsUpdate = true;
+      attrEsp.needsUpdate = true;
       geoTopo.attributes.uv.needsUpdate = true;
       geoPen.attributes.uv.needsUpdate = true;
+      geoTopo.computeBoundingSphere();
+      geoPen.computeBoundingSphere();
+      geoEsp.computeBoundingSphere();
     }
 
-    return { meshTopo, meshPen, meshEsp, atualizar: atualizarComUV, getRaio: () => raioAplicado };
+    return { meshTopo, meshPen, meshEsp, atualizar, getRaio: () => raioAplicado };
   }
 
-  const ilhaSolarisMesh = criarIlhaDinamica('solaris', matGramaSol);
-  const ilhaUmbraMesh = criarIlhaDinamica('umbra', matGramaUmb);
+  const ilhaUnicaMesh = criarIlhaContinuaUnica(matGramaUnica);
+  const espumaCentral = ilhaUnicaMesh.meshEsp;
+
+  // Calçadas da faixa cívica central (Prefeitura (0,0), Dungeon (0,-24), Coliseu (0,+24) e saída pros bairros)
+  const calcadaCentralEW = meshPS1(new THREE.BoxGeometry(46, 0.06, 4.4), matCalcada, 1.5, { castShadow: false });
+  calcadaCentralEW.position.set(0, 0.03, 0);
+  const calcadaCentralNS = meshPS1(new THREE.BoxGeometry(4.2, 0.06, 56), matCalcada, 1.5, { castShadow: false });
+  calcadaCentralNS.position.set(0, 0.03, 0);
+  const pracaArenaSul = meshPS1(new THREE.CylinderGeometry(7.2, 7.6, 0.08, 12), matCalcada, 1.4, { castShadow: false });
+  pracaArenaSul.position.set(0, 0.04, 24);
+  grupo.add(calcadaCentralEW, calcadaCentralNS, pracaArenaSul);
 
   // =======================================================
-  // 4. 2 PONTES COLOSSAIS DE PEDRA + PORTÕES-MURALHA (x = ±48)
+  // 3. MURALHA DIVISÓRIA NO EIXO x = 0 (DESTRUTÍVEL NA GUERRA)
+  //    Contorna Prefeitura (0,0), Dungeon (0,-24) e Coliseu PvP (0,+24)
   // =======================================================
   const blocosMuralha = [];
-  function adicionarBlocoMuralha(x, z, w, h, d, rotY = 0, mat = matPedra) {
+  const extensoesMuralha = [];
+
+  function adicionarBlocoMuralha(x, z, w, h, d, rotY = 0, mat = matPedra, zAbsLimite = 0) {
     const m = meshPS1(new THREE.BoxGeometry(w, h, d), mat, 1.05);
     m.position.set(x, h / 2, z);
     m.rotation.y = rotY;
     grupo.add(m);
-    blocosMuralha.push({
+    const rec = {
       mesh: m,
       baseY: h / 2,
+      zAbs: zAbsLimite,
       quedaRotX: (Math.random() - 0.5) * 1.4,
       quedaRotZ: (Math.random() > 0.5 ? 1 : -1) * (0.6 + Math.random() * 0.8),
       atraso: Math.random() * 0.45,
-    });
+    };
+    blocosMuralha.push(rec);
+    return rec;
   }
 
-  function criarPonteColossal(lado) {
-    const xCentro = lado * 48; // abrange [±36 .. ±60]
-    const xPortao = lado * 48;
-    const isSol = lado < 0;
-    const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
-    const matLuz = isSol ? matLanterna : matCristal;
+  function criarMuralhaDivisoria() {
+    // Portões de passagem cívica entre Prefeitura e Dungeon / Coliseu (x = 0, z = ±15)
+    for (const sz of [-15, 15]) {
+      adicionarBlocoMuralha(0, sz - 1.2, 1.1, 3.6, 1.8, 0, matPedra);
+      adicionarBlocoMuralha(0, sz + 1.2, 1.1, 3.6, 1.8, 0, matPedra);
+      adicionarBlocoMuralha(0, sz, 0.72, 3.0, 1.4, 0, matFerro);
+      adicionarBlocoMuralha(0, sz, 1.35, 1.4, 5.2, 0, matPedraEscura);
+    }
 
-    // Tabuleiro da ponte (24m × 7m)
-    const deck = meshPS1(new THREE.BoxGeometry(24.6, 0.42, PONTE_LARGURA), matCalcada, 1.4, { castShadow: false });
-    deck.position.set(xCentro, -0.06, 0);
-    grupo.add(deck);
-
-    // Parapeitos com ameias nas laterais da ponte
-    for (const sz of [-PONTE_LARGURA / 2 + 0.28, PONTE_LARGURA / 2 - 0.28]) {
-      const mureta = meshPS1(new THREE.BoxGeometry(24.2, 0.85, 0.52), matPedra, 1.0);
-      mureta.position.set(xCentro, 0.52, sz);
-      grupo.add(mureta);
-
-      for (let ax = -10.5; ax <= 10.5; ax += 3.0) {
-        const ameia = meshPS1(new THREE.BoxGeometry(1.1, 0.48, 0.56), matPedraClara, 0.8);
-        ameia.position.set(xCentro + ax, 1.18, sz);
-        grupo.add(ameia);
+    // Muros contínuos Norte (z = -31..-180) e Sul (z = +32..+180) ao longo de x = 0
+    for (const dir of [-1, 1]) {
+      const zInicio = dir < 0 ? -31 : 32;
+      for (let i = 0; i < 24; i++) {
+        const zSeg = zInicio + dir * (i * 6.2 + 3.0);
+        const zAbs = Math.abs(zSeg) + 3.0;
+        adicionarBlocoMuralha(0, zSeg, 1.35, 3.9, 5.8, 0, matPedra, zAbs);
+        adicionarBlocoMuralha(0, zSeg + dir * 2.2, 1.65, 1.1, 1.3, 0, matPedraClara, zAbs);
+        if (i % 3 === 0) {
+          // Pilares reforçados com lanternas da muralha
+          const pilar = meshPS1(new THREE.BoxGeometry(2.1, 5.1, 2.1), matPedraEscura, 1.0);
+          pilar.position.set(0, 2.55, zSeg);
+          grupo.add(pilar);
+          blocosMuralha.push({
+            mesh: pilar,
+            baseY: 2.55,
+            zAbs,
+            quedaRotX: (Math.random() - 0.5) * 1.1,
+            quedaRotZ: (Math.random() > 0.5 ? 1 : -1) * 0.9,
+            atraso: Math.random() * 0.35,
+          });
+        }
       }
+
+      // Extensão longa para quando a ilha crescer além de 180m (até 100K)
+      const extMesh = meshPS1(new THREE.BoxGeometry(1.6, 4.0, 1.0), matPedraEscura, 1.2);
+      extMesh.position.set(0, 2.0, dir * 200);
+      extMesh.visible = false;
+      grupo.add(extMesh);
+      const extRec = {
+        mesh: extMesh,
+        baseY: 2.0,
+        zAbs: 0,
+        quedaRotX: 0.3,
+        quedaRotZ: dir * 0.8,
+        atraso: 0.25,
+      };
+      blocosMuralha.push(extRec);
+      extensoesMuralha.push({ dir, rec: extRec, zBase: 180 });
     }
 
-    // Pilares colossais fincados no mar (x = ±40, ±48, ±56)
-    for (const px of [lado * 40, lado * 48, lado * 56]) {
-      for (const sz of [-2.4, 2.4]) {
-        const pilar = meshPS1(new THREE.BoxGeometry(2.6, 3.3, 2.1), matPedraEscura, 1.2);
-        pilar.position.set(px, -1.75, sz);
-        grupo.add(pilar);
-      }
-    }
-
-    // Torres permanentes de guarda ladeando o Portão-Muralha em x = ±48
-    for (const sz of [-4.45, 4.45]) {
-      const torre = meshPS1(new THREE.CylinderGeometry(1.35, 1.6, 6.2, 7), matPedraEscura, 1.1);
-      torre.position.set(xPortao, 3.0, sz);
-      const coroa = meshPS1(new THREE.ConeGeometry(1.65, 2.1, 7), matTelh, 1.0);
-      coroa.position.set(xPortao, 7.1, sz);
-      const tochaBase = meshPS1(new THREE.BoxGeometry(0.32, 0.42, 0.32), matFerro, 0.4);
-      tochaBase.position.set(xPortao, 3.5, sz + (sz < 0 ? 1.4 : -1.4));
-      const chamaL = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), matLuz);
-      chamaL.position.set(xPortao, 3.9, sz + (sz < 0 ? 1.4 : -1.4));
-      grupo.add(torre, coroa, tochaBase, chamaL);
-      posLanternas.push({ x: xPortao, y: 3.9, z: sz + (sz < 0 ? 1.4 : -1.4) });
-    }
-
-    // Portão-Muralha destrutível na Guerra atravessando a ponte em x = ±48
-    adicionarBlocoMuralha(xPortao, -2.0, 1.1, 3.8, 2.3, 0, matPedra);
-    adicionarBlocoMuralha(xPortao, 2.0, 1.1, 3.8, 2.3, 0, matPedra);
-    adicionarBlocoMuralha(xPortao, 0.0, 0.72, 3.2, 2.1, 0, matFerro);
-    adicionarBlocoMuralha(xPortao, 0.0, 1.35, 1.6, 6.6, 0, matPedraEscura);
-
-    // Lanternas nas cabeceiras da ponte
-    for (const lx of [lado * 37.5, lado * 58.5]) {
-      for (const lz of [-3.1, 3.1]) {
-        const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.11, 2.4, 5), matFerro, 0.5);
-        poste.position.set(lx, 1.35, lz);
+    // Lanternas flanqueando os portões da Muralha em x = ±2.6, z = ±15
+    for (const lx of [-2.6, 2.6]) {
+      const matLuz = lx < 0 ? matLanterna : matCristal;
+      for (const lz of [-15, 15]) {
+        const poste = meshPS1(new THREE.CylinderGeometry(0.08, 0.11, 2.5, 5), matFerro, 0.5);
+        poste.position.set(lx, 1.25, lz);
         const lant = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.30, 0.24), matLuz);
-        lant.position.set(lx, 2.65, lz);
+        lant.position.set(lx, 2.6, lz);
         grupo.add(poste, lant);
-        posLanternas.push({ x: lx, y: 2.65, z: lz });
+        posLanternas.push({ x: lx, y: 2.6, z: lz });
       }
     }
   }
-  criarPonteColossal(-1);
-  criarPonteColossal(1);
+  criarMuralhaDivisoria();
+
+  function atualizarVisibilidadeMuralha(raioIlha) {
+    const lim = Math.max(40, raioIlha - 2.5);
+    for (const b of blocosMuralha) {
+      if (b.zAbs > 0) b.mesh.visible = b.zAbs <= lim;
+    }
+    for (const ext of extensoesMuralha) {
+      if (lim > ext.zBase + 4) {
+        const comp = lim - ext.zBase;
+        ext.rec.mesh.visible = true;
+        ext.rec.mesh.scale.z = comp;
+        ext.rec.mesh.position.z = ext.dir * (ext.zBase + comp * 0.5);
+      } else {
+        ext.rec.mesh.visible = false;
+      }
+    }
+  }
 
   // =======================================================
   // 5. PALÁCIO / PREFEITURA MONUMENTAL (0, 0) + ENTRADA DUNGEON (0, -22)
@@ -588,7 +532,7 @@ export function criarMapaMuralha(opcoes = {}) {
 
   registrarMarcador('npc_prefeito', '@prefeito', new THREE.Vector3(0, 3.15, 3.85), 'prefeito');
 
-  const posDungeon = { x: 0, y: 0, z: -22 };
+  const posDungeon = { x: 0, y: 0, z: -24 };
   const entradaDungeon = criarEntradaDungeon();
   entradaDungeon.grupo.position.set(posDungeon.x, posDungeon.y, posDungeon.z);
   entradaDungeon.abrirPortao();
@@ -607,51 +551,47 @@ export function criarMapaMuralha(opcoes = {}) {
   function criarPrazaEForjaIlha(faccao) {
     const isSol = faccao === 'solaris';
     const lado = isSol ? -1 : 1;
-    const cx = lado * 80;
+    const cx = lado * 13;
+    const czPraca = -3.5;
     const matTelh = isSol ? matTelhadoSol : matTelhadoUmb;
     const matLuz = isSol ? matFogo : matCristal;
 
-    // Avenida da ponte (x = ±60) até a Praça Central (x = ±80)
-    const avPonte = meshPS1(new THREE.BoxGeometry(21, 0.06, 4.6), matCalcada, 1.5, { castShadow: false });
-    avPonte.position.set(lado * 70, 0.03, 0);
-    grupo.add(avPonte);
-
-    // Praça Central (±80, 0)
-    const praca = meshPS1(new THREE.CylinderGeometry(6.2, 6.5, 0.08, 12), matCalcada, 1.4, { castShadow: false });
-    praca.position.set(cx, 0.04, 0);
+    // Praça Local na faixa cívica (±13, -3.5)
+    const praca = meshPS1(new THREE.CylinderGeometry(3.6, 3.8, 0.08, 10), matCalcada, 1.3, { castShadow: false });
+    praca.position.set(cx, 0.04, czPraca);
     grupo.add(praca);
 
-    // Fogueira Central na Praça (±80, 0)
-    const fogPedra = meshPS1(new THREE.CylinderGeometry(0.85, 1.0, 0.28, 8), matPedraEscura, 0.5);
-    fogPedra.position.set(cx, 0.14, 0);
-    const fogChama = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.15, 6), matLuz);
-    fogChama.position.set(cx, 0.80, 0);
+    // Fogueira na Praça (±13, -3.5)
+    const fogPedra = meshPS1(new THREE.CylinderGeometry(0.78, 0.92, 0.26, 8), matPedraEscura, 0.5);
+    fogPedra.position.set(cx, 0.13, czPraca);
+    const fogChama = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.1, 6), matLuz);
+    fogChama.position.set(cx, 0.76, czPraca);
     grupo.add(fogPedra, fogChama);
     chamas.push(fogChama);
-    fogosEscola.push({ x: cx, y: 0.9, z: 0, sol: isSol });
+    fogosEscola.push({ x: cx, y: 0.9, z: czPraca, sol: isSol });
 
     const luzPraca = new THREE.PointLight(isSol ? 0xff8828 : 0x44ffd8, 2.2, 18, 1.4);
-    luzPraca.position.set(cx, 2.4, 0);
+    luzPraca.position.set(cx, 2.4, czPraca);
     grupo.add(luzPraca);
     luzesFogo.push(luzPraca);
 
-    // Poço medieval na Praça
+    // Poço medieval ao lado da Praça
     const poco = new THREE.Group();
-    poco.position.set(cx - lado * 3.8, 0, 3.2);
-    const pBase = meshPS1(new THREE.CylinderGeometry(0.68, 0.76, 0.72, 8), matPedra, 0.5);
-    pBase.position.y = 0.36;
-    const pAgua = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.05, 8), matAgua);
-    pAgua.position.y = 0.56;
+    poco.position.set(cx - lado * 2.2, 0, czPraca - 2.2);
+    const pBase = meshPS1(new THREE.CylinderGeometry(0.62, 0.7, 0.68, 8), matPedra, 0.5);
+    pBase.position.y = 0.34;
+    const pAgua = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.50, 0.05, 8), matAgua);
+    pAgua.position.y = 0.52;
     const pE = meshPS1(new THREE.BoxGeometry(0.10, 1.35, 0.10), matMadeiraEscura, 0.4);
-    pE.position.set(-0.56, 1.0, 0);
-    const pD = pE.clone(); pD.position.x = 0.56;
-    const pTel = criarTelhadoDuasAguas(1.35, 1.05, 0.55, matTelh, matMadeira, matMadeiraEscura);
+    pE.position.set(-0.52, 1.0, 0);
+    const pD = pE.clone(); pD.position.x = 0.52;
+    const pTel = criarTelhadoDuasAguas(1.30, 1.0, 0.55, matTelh, matMadeira, matMadeiraEscura);
     pTel.position.y = 1.65;
     poco.add(pBase, pAgua, pE, pD, pTel);
     grupo.add(poco);
 
-    // Forja + Bigorna na Praça
-    const fxForja = cx + lado * 3.8;
+    // Forja + Bigorna ao sul da avenida cívica (±13, +3.8)
+    const fxForja = cx;
     const fzForja = 3.8;
     const forjaG = new THREE.Group();
     forjaG.position.set(fxForja, 0, fzForja);
@@ -694,10 +634,10 @@ export function criarMapaMuralha(opcoes = {}) {
       bigornaZ: bzBigorna,
     };
 
-    // Postes ao longo da avenida principal da ilha
-    for (const px of [65, 72]) {
+    // Postes ao longo da avenida cívica central
+    for (const px of [9.5, 17.5]) {
       const poste = new THREE.Group();
-      poste.position.set(lado * px, 0, 2.5);
+      poste.position.set(lado * px, 0, 2.3);
       const haste = meshPS1(new THREE.CylinderGeometry(0.06, 0.09, 2.5, 5), matFerro, 0.5);
       haste.position.y = 1.25;
       const braco = meshPS1(new THREE.BoxGeometry(0.45, 0.07, 0.07), matFerro, 0.4);
@@ -705,13 +645,13 @@ export function criarMapaMuralha(opcoes = {}) {
       const lant = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.28, 0.20), isSol ? matLanterna : matCristal);
       lant.position.set(0, 2.24, -0.34);
       poste.add(haste, braco, lant);
-      posLanternas.push({ x: lado * px, y: 2.24, z: 2.5 - 0.34 });
+      posLanternas.push({ x: lado * px, y: 2.24, z: 2.3 - 0.34 });
       grupo.add(poste);
     }
 
-    // Mina de Cristal/Ouro dentro da reserva da Praça (nunca sobreposta por casas)
-    const mx = cx + lado * 9.5;
-    const mz = -6.5;
+    // Mina de Cristal/Ouro na faixa cívica norte (±13, -15)
+    const mx = cx;
+    const mz = -15.0;
     const minaG = new THREE.Group();
     minaG.position.set(mx, 0, mz);
     const r1 = meshPS1(new THREE.DodecahedronGeometry(0.95, 0), matPedraEscura, 0.7);
@@ -808,8 +748,8 @@ export function criarMapaMuralha(opcoes = {}) {
     esc.add(hitEsc);
     alvosClick.push(hitEsc);
   }
-  criarEscolaETreino(-76, -15, true);
-  criarEscolaETreino(76, -15, false);
+  criarEscolaETreino(-24, -10, true);
+  criarEscolaETreino(24, -10, false);
 
   // Fazendas + Moinhos (±86, +16)
   function criarFazenda(fx, fz, lado) {
@@ -858,19 +798,19 @@ export function criarMapaMuralha(opcoes = {}) {
     fzG.add(hitFaz);
     alvosClick.push(hitFaz);
   }
-  criarFazenda(-86, 16, -1);
-  criarFazenda(86, 16, 1);
+  criarFazenda(-28, 12, -1);
+  criarFazenda(28, 12, 1);
 
-  // Píer/Porto + Farol (Obra Coletiva) em (±84, +28)
+  // Píer/Porto + Farol (Obra Coletiva) em (±28, +32)
   function criarPortoEFarol(faccao) {
     const isSol = faccao === 'solaris';
     const lado = isSol ? -1 : 1;
-    const pxPorto = lado * 84;
-    const pzPorto = 28;
-    const farolX = pxPorto - lado * 2.2;
-    const farolZ = pzPorto - 2.0;
+    const pxPorto = lado * 28;
+    const pzPorto = 32;
+    const farolX = pxPorto - lado * 5.2;
+    const farolZ = pzPorto - 3.5;
 
-    // Cais de pedra + bacia do porto + píer de madeira dentro da reserva r=13.5
+    // Cais de pedra + bacia do porto + píer de madeira dentro da reserva
     const pier = new THREE.Group();
     pier.position.set(pxPorto, 0, pzPorto);
     grupo.add(pier);
@@ -883,9 +823,12 @@ export function criarMapaMuralha(opcoes = {}) {
     espelhoAgua.position.set(lado * 0.4, 0.04, 3.2);
     pier.add(espelhoAgua);
 
-    const bordaPedra = meshPS1(new THREE.BoxGeometry(7.8, 0.36, 0.6), matPedraEscura, 0.9);
-    bordaPedra.position.set(lado * 0.4, 0.18, 6.4);
-    pier.add(bordaPedra);
+    // Muretas laterais do cais (mantendo canal sul aberto para os navios em z = +38..+72)
+    for (const sx of [-3.9, 3.9]) {
+      const bordaLat = meshPS1(new THREE.BoxGeometry(0.6, 0.36, 6.4), matPedraEscura, 0.9);
+      bordaLat.position.set(lado * 0.4 + sx, 0.18, 3.2);
+      pier.add(bordaLat);
+    }
 
     for (let i = 0; i < 6; i++) {
       const pz = 0.6 + i * 0.95;
@@ -1092,19 +1035,18 @@ export function criarMapaMuralha(opcoes = {}) {
     }
   }
 
-  // Decoração leve na Ilha Central (arbustos e pinheiros nas bordas livres)
+  // Decoração leve na faixa cívica livre (pedras e arbustos)
   let seed = 77;
   const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-  for (let i = 0; i < 28; i++) {
-    const ang = (i / 28) * Math.PI * 2;
-    const dist = 24 + r() * 7;
-    const x = Math.cos(ang) * dist;
-    const z = Math.sin(ang) * dist;
-    if (Math.abs(z) < 4.5 || Math.abs(x) < 4.5) continue;
+  for (let i = 0; i < 20; i++) {
+    const lado = i % 2 === 0 ? -1 : 1;
+    const x = lado * (8 + r() * 8);
+    const z = (r() > 0.5 ? 1 : -1) * (8 + r() * 14);
+    if (Math.abs(x) > 10 && Math.abs(z) < 7) continue;
     const ehPedra = i % 2 === 0;
     const deco = meshPS1(
-      new THREE.DodecahedronGeometry(0.45 + r() * 0.35, 0),
+      new THREE.DodecahedronGeometry(0.42 + r() * 0.28, 0),
       ehPedra ? matPedra : matArbusto,
       0.5
     );
@@ -1129,13 +1071,13 @@ export function criarMapaMuralha(opcoes = {}) {
     return { group: a, x, y: 0, z, sway: 0, swayDirX: 0, swayDirZ: 0 };
   }
 
-  // Árvores dedicadas para lenhadores nas reservas de cada ilha
+  // Árvores dedicadas para lenhadores na faixa cívica de cada facção
   for (const faccao of ['solaris', 'umbra']) {
     const lado = faccao === 'solaris' ? -1 : 1;
     const extras = [
-      [lado * 80 - lado * 8.5, -9.0],
-      [lado * 80 - lado * 10.5, -10.5],
-      [lado * 80 + lado * 7.2, -10.0],
+      [lado * 13.0, 12.0],
+      [lado * 15.2, 13.8],
+      [lado * 12.2, 15.5],
     ];
     for (const [ex, ez] of extras) {
       arvoresLenhador[faccao].push(criarArvorePinheiro(ex, ez, 1.15));
@@ -1155,12 +1097,13 @@ export function criarMapaMuralha(opcoes = {}) {
   let raioAlvoUmb = layout.raioIlhaParaPop('umbra', 0, VAGAS_PADRAO);
   let raioAtualSol = raioAlvoSol;
   let raioAtualUmb = raioAlvoUmb;
+  let raioIlhaAtual = Math.max(raioAtualSol, raioAtualUmb);
 
-  ilhaSolarisMesh.atualizar(raioAtualSol);
-  ilhaUmbraMesh.atualizar(raioAtualUmb);
+  ilhaUnicaMesh.atualizar(raioIlhaAtual);
+  atualizarVisibilidadeMuralha(raioIlhaAtual);
 
   const combateMundo = criarSistemaCombateMundo(grupo, null, registrarMarcador, registrarAlvoClick);
-  combateMundo.setRaiosIlha(raioAtualSol, raioAtualUmb);
+  combateMundo.setRaiosIlha(raioIlhaAtual, raioIlhaAtual);
 
   const beaconGrupo = new THREE.Group();
   beaconGrupo.visible = false;
@@ -1355,9 +1298,11 @@ export function criarMapaMuralha(opcoes = {}) {
     return null;
   }
 
+  let beaconJogadorOculto = false;
+
   function atualizarBeaconJogador() {
     if (loteJogadorAtual && jogadorInfo) {
-      beaconGrupo.visible = true;
+      beaconGrupo.visible = !beaconJogadorOculto;
       beaconGrupo.position.set(loteJogadorAtual.x, 0, loteJogadorAtual.z);
       beaconMat.color.setHex(jogadorInfo.faccao === 'solaris' ? 0xffc844 : 0x55ffe0);
 
@@ -1370,6 +1315,11 @@ export function criarMapaMuralha(opcoes = {}) {
       beaconGrupo.visible = false;
       marcadorJogador.ativo = false;
     }
+  }
+
+  function setBeaconJogadorOculto(ocultar) {
+    beaconJogadorOculto = !!ocultar;
+    atualizarBeaconJogador();
   }
 
   function garantirMoradorNoMapa(moradorEstado) {
@@ -1664,8 +1614,8 @@ export function criarMapaMuralha(opcoes = {}) {
     const loteCasa = obterPosicaoLote(faccao, idx);
     const trabalho = idx === 0 ? 'guarda' : TRABALHOS_NPC[(idx - 1) % TRABALHOS_NPC.length];
 
-    const zInicial = idx === 0 ? (-1.5 + (isSol ? 0 : 1.5)) : loteCasa.portaZ;
-    const xInicial = idx === 0 ? (lado * 61.5) : loteCasa.x;
+    const zInicial = idx === 0 ? (-14.0 + (isSol ? 0 : 1.5)) : loteCasa.portaZ;
+    const xInicial = idx === 0 ? (lado * 4.5) : loteCasa.x;
     pers.root.position.set(xInicial, 0, zInicial);
     const marcador = registrarMarcador(
       `npc_${faccao}_${idx}`,
@@ -1995,11 +1945,12 @@ export function criarMapaMuralha(opcoes = {}) {
 
   function getAlvoRotina(faccao, trabalho, fase, slotIdx, loteCasa, t, noiteNaPraca = false) {
     const lado = faccao === 'solaris' ? -1 : 1;
-    const cx = lado * 80;
-    const escX = lado * 76;
-    const escZ = -15;
-    const fazX = lado * 86;
-    const fazZ = 16;
+    const cx = lado * 13;
+    const czPraca = -3.5;
+    const escX = lado * 24;
+    const escZ = -10;
+    const fazX = lado * 28;
+    const fazZ = 12;
 
     if (fase === 'manha') {
       const col = (slotIdx % 5) - 2;
@@ -2097,24 +2048,24 @@ export function criarMapaMuralha(opcoes = {}) {
         };
       }
       if (trabalho === 'guarda') {
-        const zPat = Math.sin(t * 0.52 + slotIdx * 1.9) * 2.4;
-        return { x: lado * 61.5, z: zPat, miraX: 0, miraZ: zPat, ageNoLocal: false };
+        const zPat = -15.0 + Math.sin(t * 0.52 + slotIdx * 1.9) * 3.2;
+        return { x: lado * 4.5, z: zPat, miraX: 0, miraZ: zPat, ageNoLocal: false };
       }
       const offX = ((slotIdx % 2) - 0.5) * 1.2;
       const offZ = Math.sin(t * 0.5 + slotIdx) * 0.8;
-      return { x: cx + offX, z: offZ, ageNoLocal: true };
+      return { x: cx + offX, z: czPraca + offZ, ageNoLocal: true };
     }
 
     if (noiteNaPraca && slotIdx % 2 === 1) {
       const idxPraca = Math.floor(slotIdx / 2) % 5;
       const angsPraca = [-0.35, 0.45, 1.25, 2.05, 2.60];
       const ang = angsPraca[idxPraca];
-      const rPraca = 2.45;
+      const rPraca = 2.15;
       return {
         x: cx - lado * Math.cos(ang) * rPraca,
-        z: Math.sin(ang) * rPraca,
+        z: czPraca + Math.sin(ang) * rPraca,
         miraX: cx,
-        miraZ: 0,
+        miraZ: czPraca,
         ageNoLocal: false,
         gestoFogo: true,
       };
@@ -2535,7 +2486,7 @@ export function criarMapaMuralha(opcoes = {}) {
       populacao: total,
       popSolaris: res.popSolaris,
       popUmbra: res.popUmbra,
-      fator: Math.max(raioAlvoSol, raioAlvoUmb) / 80,
+      fator: Math.max(raioAlvoSol, raioAlvoUmb) / 46,
       raio: getRaioExpansao(),
       infoInfra: res.infoInfra,
     };
@@ -2549,7 +2500,7 @@ export function criarMapaMuralha(opcoes = {}) {
       populacao: popSolaris + popUmbra,
       popSolaris: res.popSolaris,
       popUmbra: res.popUmbra,
-      fator: Math.max(raioAlvoSol, raioAlvoUmb) / 80,
+      fator: Math.max(raioAlvoSol, raioAlvoUmb) / 46,
       raio: getRaioExpansao(),
       infoInfra: res.infoInfra,
     };
@@ -2574,7 +2525,7 @@ export function criarMapaMuralha(opcoes = {}) {
   }
 
   function getFatorExpansao() {
-    return Math.max(raioAtualSol, raioAtualUmb, raioAlvoSol, raioAlvoUmb) / 80;
+    return Math.max(raioAtualSol, raioAtualUmb, raioAlvoSol, raioAlvoUmb) / 46;
   }
 
   function getRaioExpansao() {
@@ -2605,22 +2556,25 @@ export function criarMapaMuralha(opcoes = {}) {
       distCameraAtual = cameraOpt.position.distanceTo(alvoFoco);
     }
 
-    // Interpolação suave do raio das ilhas Solaris e Umbra conforme população
+    // Interpolação suave do raio da ilha única conforme população
     const kRaio = 1 - Math.exp(-dt / 0.55);
     if (Math.abs(raioAtualSol - raioAlvoSol) > 0.05) {
       raioAtualSol = THREE.MathUtils.lerp(raioAtualSol, raioAlvoSol, kRaio);
-      ilhaSolarisMesh.atualizar(raioAtualSol);
-    } else if (raioAtualSol !== raioAlvoSol) {
+    } else {
       raioAtualSol = raioAlvoSol;
-      ilhaSolarisMesh.atualizar(raioAtualSol);
     }
 
     if (Math.abs(raioAtualUmb - raioAlvoUmb) > 0.05) {
       raioAtualUmb = THREE.MathUtils.lerp(raioAtualUmb, raioAlvoUmb, kRaio);
-      ilhaUmbraMesh.atualizar(raioAtualUmb);
-    } else if (raioAtualUmb !== raioAlvoUmb) {
+    } else {
       raioAtualUmb = raioAlvoUmb;
-      ilhaUmbraMesh.atualizar(raioAtualUmb);
+    }
+
+    const novoRaioIlha = Math.max(raioAtualSol, raioAtualUmb);
+    if (Math.abs(novoRaioIlha - raioIlhaAtual) > 0.05 || Math.abs(ilhaUnicaMesh.getRaio() - novoRaioIlha) > 0.15) {
+      raioIlhaAtual = novoRaioIlha;
+      ilhaUnicaMesh.atualizar(raioIlhaAtual);
+      atualizarVisibilidadeMuralha(raioIlhaAtual);
     }
 
     interpolarLuz(1 - Math.exp(-dt / 0.9));
@@ -2631,7 +2585,7 @@ export function criarMapaMuralha(opcoes = {}) {
     const ehNoite = estado.periodo === 'noite' || luzAtual.estrelas > 0.45;
     chunksCidade.atualizarCamera(cameraOpt || null, alvoFoco, ehNoite);
     infra.atualizarAnimacao(dt, t, ehNoite);
-    combateMundo.setRaiosIlha(raioAtualSol, raioAtualUmb);
+    combateMundo.setRaiosIlha(raioIlhaAtual, raioIlhaAtual);
     combateMundo.atualizar(dt, t, cameraOpt ? cameraOpt.position : alvoFoco, ehNoite);
 
     const pulsoEspuma = Math.sin(t * 2.1);
@@ -2695,7 +2649,7 @@ export function criarMapaMuralha(opcoes = {}) {
       tutAnelMat.opacity = 0.56 + Math.sin(t * 5.0) * 0.24;
     }
 
-    // Colapso dos Portões-Muralha nas 2 pontes durante a Guerra
+    // Colapso da Muralha Divisória no eixo x = 0 durante a Guerra
     const alvoQueda = estado.emGuerra ? 1 : 0;
     estado.muralhaCaida = THREE.MathUtils.lerp(estado.muralhaCaida, alvoQueda, dt * (estado.emGuerra ? 1.8 : 1.2));
     for (const b of blocosMuralha) {
@@ -2704,11 +2658,13 @@ export function criarMapaMuralha(opcoes = {}) {
       b.mesh.rotation.x = b.quedaRotX * k;
       b.mesh.rotation.z = b.quedaRotZ * k;
       b.mesh.scale.y = THREE.MathUtils.lerp(1.0, 0.35, k);
-      if (vfx) {
+      if (vfx && b.mesh.visible) {
         if (k > 0.45 && !b.vfxCaiu) {
           b.vfxCaiu = true;
-          vfx.poeiraQueda({ x: b.mesh.position.x, y: 0.8, z: b.mesh.position.z });
-          aoEvento('queda', { x: b.mesh.position.x, y: 0.8, z: b.mesh.position.z });
+          if (Math.abs(b.mesh.position.z) <= 85) {
+            vfx.poeiraQueda({ x: b.mesh.position.x, y: 0.8, z: b.mesh.position.z });
+            aoEvento('queda', { x: b.mesh.position.x, y: 0.8, z: b.mesh.position.z });
+          }
         } else if (k < 0.05) {
           b.vfxCaiu = false;
         }
@@ -2723,16 +2679,17 @@ export function criarMapaMuralha(opcoes = {}) {
       for (const u of unidades) {
         if (!u.ativo) continue;
         const p = u.pers.root.position;
-        const alvoX = u.faccao === 'solaris' ? -11.5 : 11.5;
+        const alvoX = u.faccao === 'solaris' ? -3.2 : 3.2;
+        const alvoZ = u.alvoGuerraZ + (u.idx % 2 === 0 ? -15 : 15);
         const dCam = Math.hypot(p.x - refCamX, p.z - refCamZ);
         const vis = dCam <= 75;
         u.pers.root.visible = vis;
         u.marcador.ativo = vis;
         moverPersonagemRotina(u, {
           x: alvoX,
-          z: u.alvoGuerraZ,
+          z: alvoZ,
           miraX: 0,
-          miraZ: u.alvoGuerraZ,
+          miraZ: alvoZ,
           ageNoLocal: true,
         }, dt, 9.5, 1.05, t, vis);
         u.marcador.texto = '⚔';
@@ -2740,23 +2697,25 @@ export function criarMapaMuralha(opcoes = {}) {
       }
       if (bonecoJogador) {
         const st = bonecoJogador.estadoSnapshot;
-        const alvoX = st.faccao === 'solaris' ? -10.5 : 10.5;
+        const alvoX = st.faccao === 'solaris' ? -2.8 : 2.8;
+        const alvoZ = bonecoJogador.alvoGuerraZ + 15;
         moverPersonagemRotina(bonecoJogador, {
           x: alvoX,
-          z: bonecoJogador.alvoGuerraZ,
+          z: alvoZ,
           miraX: 0,
-          miraZ: bonecoJogador.alvoGuerraZ,
+          miraZ: alvoZ,
           ageNoLocal: true,
         }, dt, 10.0, 0.95, t, true);
         atualizarMarcadorBonecoJogador();
       }
       for (const ent of jogadoresOnline.values()) {
-        const alvoX = ent.snapshot.faccao === 'umbra' ? 10.0 : -10.0;
+        const alvoX = ent.snapshot.faccao === 'umbra' ? 2.8 : -2.8;
+        const alvoZ = ent.alvoGuerraZ - 15;
         moverPersonagemRotina(ent, {
           x: alvoX,
-          z: ent.alvoGuerraZ,
+          z: alvoZ,
           miraX: 0,
-          miraZ: ent.alvoGuerraZ,
+          miraZ: alvoZ,
           ageNoLocal: true,
         }, dt, 9.5, 1.0, t, true);
         const p = ent.pers.root.position;
@@ -2764,10 +2723,11 @@ export function criarMapaMuralha(opcoes = {}) {
       }
       for (const p of poeiras) {
         p.mesh.visible = true;
-        const ladoPonte = (p.fase % 2 > 1) ? -48 : 48;
+        const ladoZ = (p.fase % 2 > 1) ? -1 : 1;
+        const zMuro = ladoZ * (15 + ((p.fase * 13) % 28));
         const a = t * 2.5 + p.fase;
-        const rad = 2.6 + Math.sin(t * 4 + p.fase) * 2.2;
-        p.mesh.position.set(ladoPonte + Math.cos(a) * rad, 0.8 + Math.abs(Math.sin(t * 7 + p.fase)) * 2.2, Math.sin(a) * rad);
+        const rad = 1.8 + Math.sin(t * 4 + p.fase) * 1.4;
+        p.mesh.position.set(Math.cos(a) * rad, 0.8 + Math.abs(Math.sin(t * 7 + p.fase)) * 2.2, zMuro + Math.sin(a) * rad);
         p.mesh.scale.setScalar(0.5 + Math.sin(t * 12 + p.fase) * 0.45);
       }
       if (estado.guerraT <= 0) {
@@ -2865,6 +2825,7 @@ export function criarMapaMuralha(opcoes = {}) {
     getBairroAtual,
     selecionarPorRay,
     setBeaconTutorial,
+    setBeaconJogadorOculto,
     setImposto,
     setPeriodo,
     setFaseRotina,
@@ -2898,7 +2859,7 @@ export function criarMapaMuralha(opcoes = {}) {
     entradaDungeon,
     posDungeon,
     abaterMobFloresta: (mobId) => combateMundo.abaterMob(mobId),
-    posArenaPvp: new THREE.Vector3(0, 0, 20),
+    posArenaPvp: new THREE.Vector3(0, 0, 24),
     combateMundo,
     atualizar,
   };

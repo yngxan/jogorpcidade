@@ -538,19 +538,19 @@ function criarNavio(tipo, isSol, mats) {
 }
 
 /**
- * Porto & Frota de Navios Animados (crescendo mar adentro a partir de (±84, +28) até z = +65).
+ * Porto & Frota de Navios Animados (crescendo mar adentro a partir de (±28, +32), navios em z = +38..+72).
  */
 function construirPortoEFrota(faccao, mats) {
   const isSol = faccao === 'solaris';
   const lado = isSol ? -1 : 1;
-  const pxPorto = lado * 84;
+  const pxPorto = lado * 28;
   const matTelh = isSol ? mats.telhadoSol : mats.telhadoUmb;
   const matBand = isSol ? mats.bandeiraSol : mats.bandeiraUmb;
   const matLant = isSol ? mats.lanternaNavioSol : mats.lanternaNavioUmb;
 
   const grupo = new THREE.Group();
   grupo.name = `infra_porto_${faccao}`;
-  grupo.position.set(pxPorto, 0, 0);
+  grupo.position.set(pxPorto, 0, 4);
 
   const camadas = {};
   for (let lv = 1; lv <= 8; lv++) {
@@ -807,7 +807,7 @@ function construirPortoEFrota(faccao, mats) {
 }
 
 /**
- * Escola & Centro de Treino por ilha em (±76, -15).
+ * Escola & Centro de Treino por lado em (±24, -10).
  */
 function construirEscolaCentroTreino(faccao, mats) {
   const isSol = faccao === 'solaris';
@@ -817,7 +817,7 @@ function construirEscolaCentroTreino(faccao, mats) {
 
   const grupo = new THREE.Group();
   grupo.name = `infra_escola_${faccao}`;
-  grupo.position.set(lado * 76, 0, -15);
+  grupo.position.set(lado * 24, 0, -10);
 
   const camadas = {};
   for (let lv = 2; lv <= 8; lv++) {
@@ -1005,7 +1005,7 @@ function criarCeleiro(real, mats, matTelh) {
 }
 
 /**
- * Fazendas & Produção com InstancedMesh (3 -> 48 talhões, até 6 moinhos + celeiros reais).
+ * Fazendas & Produção com InstancedMesh (3 -> 48 talhões, até 6 moinhos + celeiros reais) em (±28, +12).
  */
 function construirFazendasProducao(faccao, mats) {
   const isSol = faccao === 'solaris';
@@ -1014,12 +1014,12 @@ function construirFazendasProducao(faccao, mats) {
 
   const grupo = new THREE.Group();
   grupo.name = `infra_fazenda_${faccao}`;
-  grupo.position.set(lado * 86, 0, 16);
+  grupo.position.set(lado * 28, 0, 12);
 
   // Até 48 talhões via InstancedMesh leve (solo + trigo)
   const MAX_TALHOES = 48;
-  const geoSolo = new THREE.BoxGeometry(2.7, 0.1, 2.2);
-  const geoTrigo = new THREE.BoxGeometry(2.3, 0.52, 1.8);
+  const geoSolo = new THREE.BoxGeometry(2.3, 0.1, 1.9);
+  const geoTrigo = new THREE.BoxGeometry(2.0, 0.52, 1.55);
   const instSolo = new THREE.InstancedMesh(geoSolo, mats.terra, MAX_TALHOES);
   const instTrigo = new THREE.InstancedMesh(geoTrigo, mats.trigo, MAX_TALHOES);
   instSolo.receiveShadow = true;
@@ -1027,11 +1027,11 @@ function construirFazendasProducao(faccao, mats) {
 
   const dummy = new THREE.Object3D();
   let idx = 0;
-  // Grid 8 colunas × 6 fileiras expandindo para o flanco externo (lado * X) evitando o Porto (z=28)
+  // Grid 8 colunas × 6 fileiras dentro da reserva da Fazenda (evitando Mercado em z=6 e Porto em z=32)
   for (let row = 0; row < 6 && idx < MAX_TALHOES; row++) {
     for (let col = 0; col < 8 && idx < MAX_TALHOES; col++) {
-      const tx = lado * (6.2 + col * 3.15);
-      const tz = -8.2 + row * 2.75;
+      const tx = lado * (4.6 + col * 2.55);
+      const tz = -4.2 + row * 2.3;
       dummy.position.set(tx, 0.05, tz);
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
@@ -1053,12 +1053,12 @@ function construirFazendasProducao(faccao, mats) {
   const moinhos = [];
   const pasMoinhos = [];
   const posMoinhos = [
-    { x: lado * 7.8, z: -10.8, nv: 3 },
-    { x: lado * 12.6, z: -10.8, nv: 3 },
-    { x: lado * 17.4, z: -10.8, nv: 4 },
-    { x: lado * 22.2, z: -10.8, nv: 5 },
-    { x: lado * 27.0, z: -10.8, nv: 6 },
-    { x: lado * 30.8, z: -3.2, nv: 7 },
+    { x: lado * 5.4, z: -6.2, nv: 3 },
+    { x: lado * 9.6, z: -6.2, nv: 3 },
+    { x: lado * 13.8, z: -6.2, nv: 4 },
+    { x: lado * 18.0, z: -6.2, nv: 5 },
+    { x: lado * 22.2, z: -6.2, nv: 6 },
+    { x: lado * 24.5, z: -0.5, nv: 7 },
   ];
   for (const pm of posMoinhos) {
     const m = criarMoinho(mats, matTelh);
@@ -1071,13 +1071,13 @@ function construirFazendasProducao(faccao, mats) {
 
   // Celeiros (1 rústico no Lv.2 + 2 celeiros reais nos Lv.5 e Lv.7)
   const celeiro1 = criarCeleiro(false, mats, matTelh);
-  celeiro1.position.set(lado * 4.2, 0, 4.4);
+  celeiro1.position.set(lado * 3.8, 0, 4.2);
   celeiro1.visible = false;
   const celeiroReal1 = criarCeleiro(true, mats, matTelh);
-  celeiroReal1.position.set(lado * 14.5, 0, 8.6);
+  celeiroReal1.position.set(lado * 10.5, 0, 10.4);
   celeiroReal1.visible = false;
   const celeiroReal2 = criarCeleiro(true, mats, matTelh);
-  celeiroReal2.position.set(lado * 23.5, 0, 8.6);
+  celeiroReal2.position.set(lado * 19.5, 0, 10.4);
   celeiroReal2.visible = false;
   grupo.add(celeiro1, celeiroReal1, celeiroReal2);
 
@@ -1133,7 +1133,7 @@ function criarBarraquinha(corPrimaria, mats) {
 }
 
 /**
- * Comércio / Mercado próximo à Praça Principal (±80, +9).
+ * Comércio / Mercado em (±24, +6).
  */
 function construirComercioMercado(faccao, mats) {
   const isSol = faccao === 'solaris';
@@ -1144,7 +1144,7 @@ function construirComercioMercado(faccao, mats) {
 
   const grupo = new THREE.Group();
   grupo.name = `infra_mercado_${faccao}`;
-  grupo.position.set(lado * 80, 0, 9.2);
+  grupo.position.set(lado * 24, 0, 6);
 
   // Tier 1 (Lv.2): Feira da Praça (3 barraquinhas)
   const tierFeira = new THREE.Group();
@@ -1297,7 +1297,7 @@ function criarTorreVigilancia(x, z, rotY, matTelh, matCristal, mats) {
 }
 
 /**
- * Constrói o conjunto de Torres de Vigilância & Defesas nas pontes e bordas costeiras.
+ * Constrói o conjunto de Torres de Vigilância & Defesas flanqueando a Muralha (x = ±5.5, z = ±18) e a baía sul (x = ±28, z = +34).
  */
 function construirTorresVigilancia(faccao, mats) {
   const isSol = faccao === 'solaris';
@@ -1310,15 +1310,12 @@ function construirTorresVigilancia(faccao, mats) {
 
   const torres = [];
   const specs = [
-    // Cabeceira da ponte na Ilha Central (x = ±37.2, z = ±5.6)
-    { x: lado * 37.2, z: -5.6, rot: lado < 0 ? -Math.PI * 0.5 : Math.PI * 0.5 },
-    { x: lado * 37.2, z: 5.6, rot: lado < 0 ? -Math.PI * 0.5 : Math.PI * 0.5 },
-    // Cabeceira da ponte na Ilha da Facção (x = ±60.8, z = ±5.6)
-    { x: lado * 60.8, z: -5.6, rot: lado < 0 ? Math.PI * 0.5 : -Math.PI * 0.5 },
-    { x: lado * 60.8, z: 5.6, rot: lado < 0 ? Math.PI * 0.5 : -Math.PI * 0.5 },
-    // Vigias costeiras da Ilha da Facção
-    { x: lado * 61.5, z: -20.0, rot: lado < 0 ? Math.PI * 0.5 : -Math.PI * 0.5 },
-    { x: lado * 61.5, z: 20.0, rot: lado < 0 ? Math.PI * 0.5 : -Math.PI * 0.5 },
+    // Flanqueando a Muralha Divisória Central (x = ±5.5, z = ±18)
+    { x: lado * 5.5, z: -18, rot: lado < 0 ? Math.PI * 0.5 : -Math.PI * 0.5 },
+    { x: lado * 5.5, z: 18, rot: lado < 0 ? Math.PI * 0.5 : -Math.PI * 0.5 },
+    // Flanqueando a Baía Sul / Porto (em torno de x = ±28, z = +34)
+    { x: lado * 22.0, z: 34, rot: 0 },
+    { x: lado * 34.0, z: 34, rot: 0 },
   ];
 
   for (const s of specs) {

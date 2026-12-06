@@ -1,18 +1,19 @@
-// Gerador Determinístico do Arquipélago de 3 Ilhas · Reinos da Muralha
-// - Ilha Central Cívica (raio 36) + 2 Pontes Colossais (x = ±36..±60)
-// - Ilha Solaris (x <= -60, centro Praça do Portão (-80, 0)) e Ilha Umbra (x >= +60, centro (+80, 0))
+// Gerador Determinístico da Ilha Contínua Única · Reinos da Muralha
+// - Ilha única centrada em (0, 0) com Muralha Divisória no eixo x = 0
+// - Faixa cívica central reservada (|x| <= 18, |z| <= 28): Prefeitura (0,0), Dungeon (0,-24), Coliseu PvP (0,+24)
+// - Solaris (Oeste, x <= -18) e Umbra (Leste, x >= +18) em semicírculo contínuo na mesma ilha
 // - 50.000 slots reais por facção (100.000 total) em quarteirões 2×4 (lotes 4.0×3.8m)
 // - Ruas secundárias (2.8m), Avenidas principais (4.6m) a cada 3 quarteirões, 1/7 Praças de Bairro
 // - Cinturão de Floresta Viva nas margens (38m) e Spatial Grid Hash O(1) (células 8×8m)
 
 export const MAX_LOTES_LADO = 50000;
 export const MAX_LOTES_TOTAL = MAX_LOTES_LADO * 2;
-export const R_CENTRAL = 36;
-export const PONTE_LARGURA = 7;
-export const PONTE_SOLARIS_X = [-60, -36];
-export const PONTE_UMBRA_X = [36, 60];
-export const PORTAO_SOLARIS_X = -48;
-export const PORTAO_UMBRA_X = 48;
+export const R_CENTRAL = 28;
+export const PONTE_LARGURA = 0;
+export const PONTE_SOLARIS_X = [0, 0];
+export const PONTE_UMBRA_X = [0, 0];
+export const PORTAO_SOLARIS_X = 0;
+export const PORTAO_UMBRA_X = 0;
 
 export const LOTE_DX = 4.0;
 export const LOTE_DZ = 3.8;
@@ -26,16 +27,19 @@ export const CELL_SIZE = 8;
 export const CINTURAO_FLORESTA_M = 38;
 export const VAGAS_PADRAO = 12;
 
-const CENTRO_ILHA_ABS_X = 80;
+const CENTRO_ILHA_ABS_X = 0;
+const FAIXA_CIVICA_X = 18;
+const FAIXA_CIVICA_Z = 28;
+const RAIO_PISO_ILHA = 46;
 const MEIA_AV = AVENIDA_LARG * 0.5; // 2.3m
 const PITCH_3_X = 3 * BLOCO_W + 2 * RUA_SEC_LARG + AVENIDA_LARG; // 58.2m
 const PITCH_3_Z = 3 * BLOCO_D + 2 * RUA_SEC_LARG + AVENIDA_LARG; // 33.0m
 
-// Limites da grade de quarteirões (cobre ~53.000 lotes dentro do raio de 1115m)
-const QX_MIN = -2;
-const QX_MAX = 66;
-const QZ_MIN = -108;
-const QZ_MAX = 108;
+// Limites da grade de quarteirões (cobre >50.000 lotes em semicírculo x >= 18 dentro de R ~1050m)
+const QX_MIN = 1;
+const QX_MAX = 58;
+const QZ_MIN = -98;
+const QZ_MAX = 98;
 const QZ_SPAN = QZ_MAX - QZ_MIN + 1;
 const QX_SPAN = QX_MAX - QX_MIN + 1;
 
@@ -48,6 +52,9 @@ export const ARQUIPELAGO_CONFIG = Object.freeze({
   PONTE_UMBRA_X,
   PORTAO_SOLARIS_X,
   PORTAO_UMBRA_X,
+  FAIXA_CIVICA_X,
+  FAIXA_CIVICA_Z,
+  RAIO_PISO_ILHA,
   LOTE_DX,
   LOTE_DZ,
   BLOCO_W,
@@ -58,27 +65,29 @@ export const ARQUIPELAGO_CONFIG = Object.freeze({
   CINTURAO_FLORESTA_M,
   VAGAS_PADRAO,
   centros: Object.freeze({
-    central: Object.freeze({ x: 0, z: 0, raio: R_CENTRAL }),
-    solaris: Object.freeze({ x: -CENTRO_ILHA_ABS_X, z: 0 }),
-    umbra: Object.freeze({ x: CENTRO_ILHA_ABS_X, z: 0 }),
+    central: Object.freeze({ x: 0, z: 0, raio: RAIO_PISO_ILHA }),
+    solaris: Object.freeze({ x: 0, z: 0 }),
+    umbra: Object.freeze({ x: 0, z: 0 }),
   }),
   marcosCentrais: Object.freeze({
     prefeitura: Object.freeze({ x: 0, z: 0, raio: 9 }),
-    dungeon: Object.freeze({ x: 0, z: -22, raio: 7 }),
-    arenaPvP: Object.freeze({ x: 0, z: 20, raio: 9 }),
+    dungeon: Object.freeze({ x: 0, z: -24, raio: 7 }),
+    arenaPvP: Object.freeze({ x: 0, z: 24, raio: 9 }),
   }),
   marcosFaccao: Object.freeze({
     solaris: Object.freeze({
-      pracaForja: Object.freeze({ x: -80, z: 0, raio: 12 }),
-      escola: Object.freeze({ x: -76, z: -15, raio: 9.5 }),
-      fazenda: Object.freeze({ x: -86, z: 16, raio: 11.5 }),
-      portoFarol: Object.freeze({ x: -84, z: 28, raio: 13.5 }),
+      pracaForja: Object.freeze({ x: -13, z: 0, raio: 7 }),
+      escola: Object.freeze({ x: -24, z: -10, raio: 10.5 }),
+      mercado: Object.freeze({ x: -24, z: 6, raio: 8.5 }),
+      fazenda: Object.freeze({ x: -28, z: 12, raio: 12 }),
+      portoFarol: Object.freeze({ x: -28, z: 32, raio: 12 }),
     }),
     umbra: Object.freeze({
-      pracaForja: Object.freeze({ x: 80, z: 0, raio: 12 }),
-      escola: Object.freeze({ x: 76, z: -15, raio: 9.5 }),
-      fazenda: Object.freeze({ x: 86, z: 16, raio: 11.5 }),
-      portoFarol: Object.freeze({ x: 84, z: 28, raio: 13.5 }),
+      pracaForja: Object.freeze({ x: 13, z: 0, raio: 7 }),
+      escola: Object.freeze({ x: 24, z: -10, raio: 10.5 }),
+      mercado: Object.freeze({ x: 24, z: 6, raio: 8.5 }),
+      fazenda: Object.freeze({ x: 28, z: 12, raio: 12 }),
+      portoFarol: Object.freeze({ x: 28, z: 32, raio: 12 }),
     }),
   }),
 });
@@ -132,44 +141,60 @@ for (let qz = QZ_MIN; qz <= QZ_MAX; qz++) {
   GAP_Z_ARR[idx] = av ? AVENIDA_LARG : RUA_SEC_LARG;
 }
 
-/** Calcula o |x| mínimo da linha costeira do leque para um dado Z. */
+/** Calcula o |x| mínimo do território urbano da facção (borda da faixa cívica central). */
 export function minAbsXLeque(z) {
-  const az = Math.abs(z);
-  return az <= 55 ? 60 : 60 + (az - 55) * 0.22;
+  return Math.abs(z) <= FAIXA_CIVICA_Z ? FAIXA_CIVICA_X : FAIXA_CIVICA_X;
 }
 
-/** Verifica se a coordenada (x, z) pertence ao território em leque da facção. */
+/** Verifica se a coordenada (x, z) pertence ao território da facção na ilha única. */
 export function estaDentroLeque(faccao, x, z, margem = 0) {
   if (faccao === 'solaris' && x > 0) return false;
   if (faccao === 'umbra' && x < 0) return false;
-  return Math.abs(x) >= minAbsXLeque(z) + margem;
+  return Math.abs(x) >= FAIXA_CIVICA_X + margem;
 }
 
 // tipoReserva: 0 = lote, 1 = rua, 2 = árvore
-function foraDaReservaLocal(lx, lz, tipoReserva, margemLeque) {
-  const absX = CENTRO_ILHA_ABS_X + lx;
+function foraDaReservaLocal(lx, lz, tipoReserva, margemMuralha) {
   const az = lz < 0 ? -lz : lz;
-  const minX = az <= 55 ? 60 : 60 + (az - 55) * 0.22;
-  if (absX < minX + margemLeque) return false;
 
-  // Só checa os 4 marcos centrais da ilha quando próximo ao centro (dist < ~50m)
-  if (lx < 32 && lx > -32 && az < 45) {
-    if (absX < 68 && az < 5.5) return false;
+  // Muralha divisória no eixo x = 0 (norte e sul) e faixa cívica central (|x| <= 18, |z| <= 28)
+  if (tipoReserva === 2) {
+    // Árvores não nascem na muralha (|x| < 8.5), nem na faixa cívica central, nem na avenida E-O (|z| < 4.5 perto do centro)
+    if (lx < 8.5 + margemMuralha) return false;
+    if (lx <= FAIXA_CIVICA_X + 2.5 && az <= FAIXA_CIVICA_Z + 2.5) return false;
+  } else {
+    // Lotes e ruas ficam estritamente em |x| >= 18 (Solaris <= -18, Umbra >= +18)
+    if (lx < FAIXA_CIVICA_X + margemMuralha) return false;
+    // Avenida cívica leste-oeste na saída da Prefeitura (z ~ 0)
+    if (lx < 23 && az < 4.2) return false;
+  }
 
-    const r0 = tipoReserva === 0 ? 196.0 : (tipoReserva === 1 ? 125.44 : 182.25);
-    if (lx * lx + lz * lz < r0) return false;
+  // Marcos locais por lado: apenas checados na vizinhança central (lx < 62, lz ∈ [-26, 78])
+  if (lx < 64 && lz > -28 && lz < 78) {
+    // Escola (±24, -10) — inclui pátio/coliseu de treino até Lv.8
+    const dxEsc = lx - 24, dzEsc = lz + 10;
+    const rEsc = tipoReserva === 0 ? 116.64 : (tipoReserva === 1 ? 81.0 : 104.04); // r = 10.8 / 9.0 / 10.2
+    if (dxEsc * dxEsc + dzEsc * dzEsc < rEsc) return false;
 
-    const dx1 = lx + 4, dz1 = lz + 15;
-    const r1 = tipoReserva === 0 ? 90.25 : (tipoReserva === 1 ? 56.25 : 81.0);
-    if (dx1 * dx1 + dz1 * dz1 < r1) return false;
+    // Mercado (±24, +6) — Grande Bolsa Imperial até Lv.8
+    const dxMer = lx - 24, dzMer = lz - 6;
+    const rMer = tipoReserva === 0 ? 77.44 : (tipoReserva === 1 ? 49.0 : 67.24); // r = 8.8 / 7.0 / 8.2
+    if (dxMer * dxMer + dzMer * dzMer < rMer) return false;
 
-    const dx2 = lx - 6, dz2 = lz - 16;
-    const r2 = tipoReserva === 0 ? 132.25 : (tipoReserva === 1 ? 84.64 : 121.0);
-    if (dx2 * dx2 + dz2 * dz2 < r2) return false;
+    // Fazenda (±28, +12) + talhões/moinhos/celeiros no flanco externo
+    const padFaz = tipoReserva === 1 ? 0.5 : 1.5;
+    if (lx >= 22 - padFaz && lx <= 54 + padFaz && lz >= 4 - padFaz && lz <= 25 + padFaz) {
+      return false;
+    }
 
-    const dx3 = lx - 4, dz3 = lz - 28;
-    const r3 = tipoReserva === 0 ? 182.25 : (tipoReserva === 1 ? 121.0 : 169.0);
-    if (dx3 * dx3 + dz3 * dz3 < r3) return false;
+    // Porto (±28, +32) + Farol + canal portuário até z = 72
+    const dxPor = lx - 28, dzPor = lz - 32;
+    const rPor = tipoReserva === 0 ? 144.0 : (tipoReserva === 1 ? 90.25 : 121.0);
+    if (dxPor * dxPor + dzPor * dzPor < rPor) return false;
+    const padCanal = tipoReserva === 1 ? 0.5 : 1.5;
+    if (lx >= 16 - padCanal && lx <= 41 + padCanal && lz >= 26 - padCanal && lz <= 74 + padCanal) {
+      return false;
+    }
   }
 
   return true;
@@ -180,7 +205,7 @@ function ehPracaBairro(qx, qz) {
 }
 
 function lxBloqueiaCentro(bcx, bcz) {
-  return bcx < 40 && bcx > -40 && bcz < 50 && bcz > -50;
+  return bcx < 68 && bcz > -32 && bcz < 82;
 }
 
 function coletarCandidatos(blocoTipo) {
@@ -193,7 +218,7 @@ function coletarCandidatos(blocoTipo) {
   const candQZ = new Int16Array(MAX_CAND);
   const sortKeys = new Float64Array(MAX_CAND);
 
-  const R_MAX_CAND = 1120;
+  const R_MAX_CAND = 1080;
   const R_MAX_CAND_SQ = R_MAX_CAND * R_MAX_CAND;
   const STRIDE = 65536; // 2^16 > MAX_CAND
   let numCand = 0;
@@ -202,10 +227,9 @@ function coletarCandidatos(blocoTipo) {
     const qxi = qx - QX_MIN;
     const bx0 = BX0_ARR[qxi];
     const bcx = bx0 + BLOCO_W * 0.5;
-    if (bcx < -28 || bcx > R_MAX_CAND) continue;
+    if (bx0 + BLOCO_W < FAIXA_CIVICA_X || bcx > R_MAX_CAND) continue;
     const rowOff = qxi * QZ_SPAN;
     const maxBczSq = R_MAX_CAND_SQ - bcx * bcx;
-    const absXBlocoMin = CENTRO_ILHA_ABS_X + bx0;
 
     for (let qz = QZ_MIN; qz <= QZ_MAX; qz++) {
       const qzi = qz - QZ_MIN;
@@ -216,18 +240,14 @@ function coletarCandidatos(blocoTipo) {
 
       const bIdx = rowOff + qzi;
       if (ehPracaBairro(qx, qz)) {
-        if (foraDaReservaLocal(bcx, bcz, 0, 6.0)) {
+        if (foraDaReservaLocal(bcx, bcz, 0, 3.0)) {
           blocoTipo[bIdx] = 2;
         }
         continue;
       }
 
-      // Rejeição rápida de bloco totalmente fora do leque; só testa reservas perto do centro
       const pertoCentro = lxBloqueiaCentro(bcx, bcz);
-      const azMax = (bcz < 0 ? -bcz : bcz) + BLOCO_D * 0.5;
-      const minXBloco = azMax <= 55 ? 60 : 60 + (azMax - 55) * 0.22;
-      if (absXBlocoMin + BLOCO_W < minXBloco + 3.2) continue;
-      const blocoSeguroBorda = !pertoCentro && (absXBlocoMin >= minXBloco + 3.2);
+      const blocoSeguroBorda = !pertoCentro && bx0 >= FAIXA_CIVICA_X + 2.5;
 
       // Modulação orgânica suave calculada por quarteirão
       const dBloco = Math.sqrt(bcx * bcx + bcz2);
@@ -243,7 +263,7 @@ function coletarCandidatos(blocoTipo) {
         const lz2 = lz * lz;
         for (let col = 0; col < LOTES_BLOCO_X; col++) {
           const lx = bx0 + (col + 0.5) * LOTE_DX;
-          if (!blocoSeguroBorda && !foraDaReservaLocal(lx, lz, 0, 3.2)) continue;
+          if (!blocoSeguroBorda && !foraDaReservaLocal(lx, lz, 0, 1.8)) continue;
           if (numCand >= MAX_CAND) break;
 
           const distEucl = Math.sqrt(lx * lx + lz2);
@@ -297,9 +317,6 @@ function construirRuas(blocoAtivoMin, totalSlots) {
     numRuas++;
   }
 
-  // Avenida inicial da ponte (|x|=60, z=0) até a Praça Principal (|x|=69)
-  pushRua(-15.5, 0, 9.0, AVENIDA_LARG, 1, -1);
-
   for (let qxi = 0; qxi < QX_SPAN - 1; qxi++) {
     const bx0 = BX0_ARR[qxi];
     const wX = GAP_X_ARR[qxi];
@@ -323,7 +340,7 @@ function construirRuas(blocoAtivoMin, totalSlots) {
         const cx = bx0 + BLOCO_W + wX * 0.5;
         const cz = ehAvX ? bz0 + (BLOCO_D + wZ) * 0.5 : bz0 + BLOCO_D * 0.5;
         const dSeg = ehAvX ? BLOCO_D + wZ : BLOCO_D;
-        if (foraDaReservaLocal(cx, cz, 1, 1.6)) {
+        if (foraDaReservaLocal(cx, cz, 1, 0.5)) {
           pushRua(cx, cz, wX, dSeg, ehAvX, minNS);
         }
       }
@@ -334,7 +351,7 @@ function construirRuas(blocoAtivoMin, totalSlots) {
         const estende = !ehAvX;
         const cx = estende ? bx0 + (BLOCO_W + wX) * 0.5 : bx0 + BLOCO_W * 0.5;
         const wSeg = estende ? BLOCO_W + wX : BLOCO_W;
-        if (foraDaReservaLocal(cx, cz, 1, 1.6)) {
+        if (foraDaReservaLocal(cx, cz, 1, 0.5)) {
           pushRua(cx, cz, wSeg, wZ, ehAvZ, minEW);
         }
       }
@@ -380,7 +397,7 @@ function construirArvoresMargem(blocoAtivoMin, maxDistAcum, totalSlots) {
   const R_FLORESTA_MAX = Math.ceil(maxDistAcum + CINTURAO_FLORESTA_M + 12);
   const R_FLORESTA_MAX_SQ = R_FLORESTA_MAX * R_FLORESTA_MAX;
   const STEP_ARVORE = 11.0;
-  const MAX_ARV = 22000;
+  const MAX_ARV = 28000;
 
   const arvSolX = new Float32Array(MAX_ARV);
   const arvUmbX = new Float32Array(MAX_ARV);
@@ -399,7 +416,7 @@ function construirArvoresMargem(blocoAtivoMin, maxDistAcum, totalSlots) {
 
   let numArv = 0;
 
-  for (let gx = -22; gx <= R_FLORESTA_MAX; gx += STEP_ARVORE) {
+  for (let gx = 9; gx <= R_FLORESTA_MAX; gx += STEP_ARVORE) {
     const gx2 = gx * gx;
     for (let gz = -R_FLORESTA_MAX; gz <= R_FLORESTA_MAX; gz += STEP_ARVORE) {
       if (gx2 + gz * gz > (R_FLORESTA_MAX + 8) * (R_FLORESTA_MAX + 8)) continue;
@@ -408,7 +425,7 @@ function construirArvoresMargem(blocoAtivoMin, maxDistAcum, totalSlots) {
       const lz = gz + (((h >>> 8) & 0xff) / 255 - 0.5) * 6.8;
       const d2 = lx * lx + lz * lz;
       if (d2 > R_FLORESTA_MAX_SQ) continue;
-      if (!foraDaReservaLocal(lx, lz, 2, 3.5)) continue;
+      if (!foraDaReservaLocal(lx, lz, 2, 0)) continue;
       if (numArv >= MAX_ARV) break;
 
       const kX = Math.floor((lx - MEIA_AV) * invP3X);
@@ -426,7 +443,6 @@ function construirArvoresMargem(blocoAtivoMin, maxDistAcum, totalSlots) {
         ml = blocoAtivoMin[qxi * QZ_SPAN + qzi];
       }
 
-      // Desmata o bloco assim que a cidade/vaguinhas chegam nele (ml === 0 => nunca nasce árvore em cima)
       const lotIdxDesmate = ml >= 0 ? Math.max(-1, ml - 1) : totalSlots;
 
       arvSolX[numArv] = -(CENTRO_ILHA_ABS_X + lx);
@@ -502,7 +518,7 @@ function criarSpatialGridLocal(posXUmb, posZUmb, total) {
 
 let _layoutCache = null;
 
-/** Gera o layout determinístico completo do arquipélago (100.000 lotes, ruas, praças, floresta e spatial grid O(1)). */
+/** Gera o layout determinístico completo da ilha única (100.000 lotes, ruas, praças, floresta e spatial grid O(1)). */
 export function gerarLayoutArquipelago() {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
@@ -616,7 +632,7 @@ export function gerarLayoutArquipelago() {
   const solaris = {
     faccao: 'solaris',
     lado: -1,
-    centro: { x: -CENTRO_ILHA_ABS_X, z: 0 },
+    centro: { x: 0, z: 0 },
     totalSlots,
     posX: posXSol,
     posZ: posZSol,
@@ -635,7 +651,7 @@ export function gerarLayoutArquipelago() {
   const umbra = {
     faccao: 'umbra',
     lado: 1,
-    centro: { x: CENTRO_ILHA_ABS_X, z: 0 },
+    centro: { x: 0, z: 0 },
     totalSlots,
     posX: posXUmb,
     posZ: posZUmb,
@@ -655,13 +671,14 @@ export function gerarLayoutArquipelago() {
     const ladoObj = faccao === 'umbra' ? umbra : solaris;
     const pop = Math.max(0, Math.min(ladoObj.totalSlots, Math.trunc(Number(popLado) || 0)));
     const vagas = Math.max(0, Math.trunc(Number(numVagas) || 0));
+    if (pop + vagas <= 0) return RAIO_PISO_ILHA;
     const maxSlot = Math.min(ladoObj.totalSlots - 1, Math.max(0, pop + vagas - 1));
-    const raioUrbano = Math.max(42, ladoObj.maxDistAteSlot[maxSlot] + 2.5);
-    return raioUrbano + CINTURAO_FLORESTA_M;
+    const raioUrbano = Math.max(8, ladoObj.maxDistAteSlot[maxSlot] + 2.5);
+    return Math.max(RAIO_PISO_ILHA, raioUrbano + CINTURAO_FLORESTA_M);
   }
 
   function buscarLoteEmXZ(x, z, popSolaris = 0, popUmbra = 0, numVagas = VAGAS_PADRAO) {
-    if (Math.abs(x) < 58) return null;
+    if (Math.abs(x) < FAIXA_CIVICA_X) return null;
     const ehSolaris = x < 0;
     const ladoObj = ehSolaris ? solaris : umbra;
     const popLado = Math.max(0, Math.trunc(Number(ehSolaris ? popSolaris : popUmbra) || 0));
@@ -776,7 +793,7 @@ export function obterLayoutArquipelago() {
   return _layoutCache || gerarLayoutArquipelago();
 }
 
-/** Retorna o raio necessário da ilha a partir de (±80, 0) para popLado + vagas + 38m de floresta. */
+/** Retorna o raio necessário da ilha única a partir de (0, 0) para popLado + vagas + 38m de floresta. */
 export function raioIlhaParaPop(faccao, popLado, numVagas = VAGAS_PADRAO) {
   return obterLayoutArquipelago().raioIlhaParaPop(faccao, popLado, numVagas);
 }

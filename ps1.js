@@ -1,6 +1,9 @@
 // Motor PS1 Look 2 · Dark Fantasy / Wizardcore (Morrowind / PS1 retro)
 import * as THREE from './vendor/three.module.min.js';
 
+export const MODO_HD = typeof location !== 'undefined'
+  && new URLSearchParams(location.search).get('hd') === '1';
+
 let semente = 42;
 function rnd() {
   semente = (semente * 16807) % 2147483647;
@@ -316,11 +319,13 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     }
   `;
 
+  const bloomFator = MODO_HD ? 0.6 : 1.0;
+
   // 1) Bright pass: pega só o que brilha forte (fogo, cristais, janelas, partículas HDR)
   const matBrilho = new THREE.ShaderMaterial({
     uniforms: {
       tDiffuse: { value: null },
-      uLimiar: { value: 0.85 },
+      uLimiar: { value: MODO_HD ? 1.0 : 0.85 },
     },
     vertexShader: VERT_QUAD,
     fragmentShader: `
@@ -373,20 +378,20 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
       uRes: { value: new THREE.Vector2(960, 540) },
       uNiveis: { value: 64.0 },
       uDither: { value: 0.10 },
-      uBloom: { value: opcoes.bloom ?? 0.6 },
+      uBloom: { value: (opcoes.bloom ?? 0.6) * bloomFator },
       uVinheta: { value: opcoes.vinheta ?? 0.35 },
       uGrade: { value: new THREE.Vector3(1, 1, 1) },
       uSaturacao: { value: 1.0 },
       // ---- FX de tela (estilo presets chavebaixa: shake/chroma, flash, onda, flare, calor, CRT/VHS) ----
       uTempo: { value: 0 },
-      uAberracao: { value: 0.0012 },
+      uAberracao: { value: MODO_HD ? 0 : 0.0012 },
       uFlash: { value: 0 },
       uFlashCor: { value: new THREE.Color(1, 1, 1) },
       uOnda: { value: new THREE.Vector4(0.5, 0.5, 0, 0) },
       uSol: { value: new THREE.Vector3(0.5, 0.5, 0) },
       uCalor: { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] },
-      uScan: { value: opcoes.scan ?? 0.06 },
-      uGrao: { value: opcoes.grao ?? 0.035 },
+      uScan: { value: MODO_HD ? 0 : (opcoes.scan ?? 0.06) },
+      uGrao: { value: MODO_HD ? 0 : (opcoes.grao ?? 0.035) },
       uVhs: { value: 0 },
       uBarras: { value: 0 },
       // ---- Profundidade: heat wave que respeita paredes, motion blur de câmera e foco (DOF) ----
@@ -621,26 +626,32 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
   let baixaW = 960;
   let baixaH = 540;
 
-  function criarRT(w, h, linear) {
+  function criarRT(w, h, linear, depth = !linear) {
     return new THREE.WebGLRenderTarget(w, h, {
       type: THREE.HalfFloatType,
       magFilter: linear ? THREE.LinearFilter : THREE.NearestFilter,
       minFilter: linear ? THREE.LinearFilter : THREE.NearestFilter,
-      depthBuffer: !linear,
+      depthBuffer: depth,
     });
   }
 
   function resize(viewW, viewH) {
     renderer.setSize(viewW, viewH, false);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    const aspect = viewW / Math.max(1, viewH);
-    // Nitidez PS1 HD (~540p): mantém o pixelado estiloso nas texturas mas lê texto e detalhes de longe!
-    if (aspect < 1) {
-      baixaW = 460;
-      baixaH = Math.max(460, Math.round(baixaW / aspect));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MODO_HD ? 2 : 1.5));
+    if (MODO_HD) {
+      // Modo ?hd=1: resolução nativa do viewport com filtragem linear sem downscale borrado
+      baixaW = Math.max(1, Math.round(viewW));
+      baixaH = Math.max(1, Math.round(viewH));
     } else {
-      baixaH = 540;
-      baixaW = Math.max(640, Math.round(baixaH * aspect));
+      const aspect = viewW / Math.max(1, viewH);
+      // Nitidez PS1 HD (~540p): mantém o pixelado estiloso nas texturas mas lê texto e detalhes de longe!
+      if (aspect < 1) {
+        baixaW = 460;
+        baixaH = Math.max(460, Math.round(baixaW / aspect));
+      } else {
+        baixaH = 540;
+        baixaW = Math.max(640, Math.round(baixaH * aspect));
+      }
     }
     if (rt) rt.dispose();
     if (rtA) rtA.dispose();
@@ -649,7 +660,7 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     if (rtFinal) rtFinal.dispose();
     if (rtD) rtD.dispose();
     if (rt && rt.depthTexture) rt.depthTexture.dispose();
-    rt = criarRT(baixaW, baixaH, false);
+    rt = criarRT(baixaW, baixaH, MODO_HD, true);
     rt.depthTexture = new THREE.DepthTexture(baixaW, baixaH);
     rt.depthTexture.type = THREE.UnsignedIntType;
     const bw = Math.max(32, Math.round(baixaW / 4));
@@ -657,8 +668,9 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     rtA = criarRT(bw, bh, true);
     rtB = criarRT(bw, bh, true);
     rtC = criarRT(bw, bh, true);
+    const filtroFinal = MODO_HD ? THREE.LinearFilter : THREE.NearestFilter;
     rtFinal = new THREE.WebGLRenderTarget(baixaW, baixaH, {
-      magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false,
+      magFilter: filtroFinal, minFilter: filtroFinal, depthBuffer: false,
     });
     matCopia.uniforms.tDiffuse.value = rtFinal.texture;
     rtD = criarRT(bw, bh, true);
@@ -668,8 +680,12 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     posMat.uniforms.tDiffuse.value = rt.texture;
     posMat.uniforms.tBloom.value = rtA.texture;
     posMat.uniforms.uRes.value.set(baixaW, baixaH);
-    // Vertex snap bem sutil (dá o charme PS1 sem deformar rostos/plaquinhas)
-    snapUniform.value.set(baixaW * 1.4, baixaH * 1.4);
+    // Vertex snap bem sutil no PS1; desligado em ?hd=1 pra zero tremedeira de vértice
+    if (MODO_HD) {
+      snapUniform.value.set(0, 0);
+    } else {
+      snapUniform.value.set(baixaW * 1.4, baixaH * 1.4);
+    }
   }
 
   function passe(mat, alvo) {
@@ -740,8 +756,10 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
 
   // ---------- Controles de pós-processo ----------
   function setBloom(intensidade, limiar) {
-    posMat.uniforms.uBloom.value = intensidade;
-    if (limiar !== undefined) matBrilho.uniforms.uLimiar.value = limiar;
+    posMat.uniforms.uBloom.value = intensidade * bloomFator;
+    if (limiar !== undefined) {
+      matBrilho.uniforms.uLimiar.value = MODO_HD ? Math.max(1.0, limiar) : limiar;
+    }
   }
   function setVinheta(v) { posMat.uniforms.uVinheta.value = v; }
   function setGrade(r, g, b) { posMat.uniforms.uGrade.value.set(r, g, b); }
@@ -749,7 +767,7 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
   function getAltura() { return baixaH; }
 
   // ---------- FX de tela com decaimento automático ----------
-  let aberracaoBase = 0.0012;
+  let aberracaoBase = MODO_HD ? 0 : 0.0012;
   let pulsoAberracao = 0;
   function tick(dt) {
     U.uTempo.value += dt;
@@ -769,7 +787,7 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
     U.uOnda.value.set(x, y, 0.0, forca);
   }
   function chroma(v) { pulsoAberracao = Math.max(pulsoAberracao, v); }
-  function setAberracaoBase(v) { aberracaoBase = v; }
+  function setAberracaoBase(v) { aberracaoBase = MODO_HD ? 0 : v; }
   function setSol(x, y, intensidade) { U.uSol.value.set(x, y, intensidade); }
   // prof = distância da fogueira no eixo da câmera (0 = ignora profundidade, comportamento antigo)
   function setCalor(i, x, y, raio, forca, prof = 0) {
@@ -784,6 +802,12 @@ export function criarPipelinePS1(renderer, opcoes = {}) {
   function setBarras(v) { U.uBarras.value = v; }
   function getBarras() { return U.uBarras.value; }
   function setCRT(scan, grao, vhs) {
+    if (MODO_HD) {
+      U.uScan.value = 0;
+      U.uGrao.value = 0;
+      U.uVhs.value = 0;
+      return;
+    }
     U.uScan.value = scan;
     U.uGrao.value = grao;
     U.uVhs.value = vhs;

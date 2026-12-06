@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { criarPipelinePS1 } from './ps1.js';
+import { criarPipelinePS1, MODO_HD } from './ps1.js';
 import { criarPersonagem } from './personagens.js';
 import { criarQuartoDarkFantasy, criarEscritorioPrefeito } from './quarto.js';
 import { criarMapaMuralha } from './mapa.js';
@@ -184,6 +184,11 @@ const MODOS_TELA = [
 ];
 let modoTela = 0;
 function aplicarModoTela() {
+  if (MODO_HD) {
+    pipeline.setCRT(0, 0, 0);
+    pipeline.setAberracaoBase(0);
+    return;
+  }
   const m = MODOS_TELA[modoTela];
   pipeline.setCRT(m.scan, m.grao, m.vhs);
   pipeline.setAberracaoBase(m.aberracao);
@@ -245,6 +250,8 @@ const camAlvo = new THREE.Vector3(0, 1.2, 0);
 let vooAlvo = null; // { x, y, z, dist, pitch }
 let seguindoBoneco = false;
 let seguirZoomAlvo = null;
+let cineCamTrava = false;
+let cineHudOculta = false;
 
 const btnSeguirBoneco = document.getElementById('btn-seguir-boneco');
 
@@ -470,25 +477,25 @@ function sincronizarRede(opcoes = {}) {
   net.enviarEstado(snapshotRede(), opcoes);
 }
 
-// Arquipélago: Solaris (-80,0) · Central (0,0) · Umbra (+80,0); raio = ilha lateral atual
+// Ilha única centrada em (0, 0); raio = raio atual da ilha contínua
 function maxCamDistMapa() {
-  const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 80;
+  const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 46;
   const aspect = Math.max(0.5, camera.aspect || 1);
   const tanHalfV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
   const distFit = Math.max(
-    ((80 + raio) * 1.18) / (tanHalfV * aspect),
+    (raio * 1.18) / (tanHalfV * aspect),
     (raio * 1.22) / (tanHalfV * 0.85)
   );
-  return Math.max(180, distFit * 1.15);
+  return Math.max(160, distFit * 1.15);
 }
 
 function maxCamPanMapa() {
-  const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 80;
-  const lz = Math.max(40, raio + 24);
+  const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 46;
+  const lim = Math.max(48, raio + 24);
   return {
-    x: 80 + raio + 24,
-    zMin: -lz,
-    zMax: lz,
+    x: lim,
+    zMin: -lim,
+    zMax: lim,
   };
 }
 
@@ -783,7 +790,7 @@ function prioridadeRotulo(m) {
 
 function atualizarRotulosHTML() {
   if (!rotulos3dEl) return;
-  if (tela !== 'mapa') {
+  if (cineHudOculta || tela !== 'mapa') {
     rotulos3dEl.style.display = 'none';
     return;
   }
@@ -3200,6 +3207,7 @@ function abrirTela(novaTela) {
   }
   pipeline.cortarBlur(); // troca de cena = corte de câmera (sem motion blur gigante)
   vooAlvo = null;
+  cineCamTrava = false;
   abrirOverlayMapa(null);
   if (typeof fecharArenaPvp === 'function') fecharArenaPvp();
   if (mudou) {
@@ -3254,7 +3262,8 @@ function abrirTela(novaTela) {
       camPitch = 0.46;
       camYaw = 0;
     } else {
-      camAlvo.set(morador.estado.faccao === 'umbra' ? 80 : -80, 1.2, 0);
+      camAlvo.set(0, 1.2, 0);
+      camDist = 38.0;
     }
     if (dica) dica.textContent = 'WASD / Setas ou Botão Direito: mover mapa · Botão Esquerdo: girar · Scroll: zoom · Clique em vagas/casas';
     if (tutorialPasso >= 1 && tutorialPasso <= 2) aplicarPassoTutorial(tutorialPasso);
@@ -3934,11 +3943,11 @@ function aplicarSimulacaoIlhaDemo(qtdPorLado) {
     if (qtdPorLado <= 0) {
       vooAlvo = { x: 0, y: 1.2, z: 0, dist: 38.0, pitch: 0.50, yaw: 0 };
     } else {
-      const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 80;
+      const raio = mapa.getRaioExpansao ? mapa.getRaioExpansao() : 46;
       const pitch = qtdPorLado >= 50000 ? 1.04 : (qtdPorLado >= 10000 ? 0.90 : (qtdPorLado >= 1000 ? 0.80 : (qtdPorLado >= 500 ? 0.74 : 0.68)));
       const aspect = Math.max(0.5, camera.aspect || 1);
       const tanHalfV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-      const distX = ((80 + raio) * 1.08) / (tanHalfV * aspect);
+      const distX = (raio * 1.08) / (tanHalfV * aspect);
       const distZ = (raio * 1.12) / (tanHalfV * Math.sin(pitch));
       const dist = Math.min(maxCamDistMapa(), Math.max(distX, distZ));
       vooAlvo = { x: 0, y: 1.2, z: 0, dist, pitch, yaw: 0 };
@@ -5002,6 +5011,25 @@ const _vZ = new THREE.Vector3();
 function profundidadeVista(x, y, z) {
   return -_vZ.set(x, y, z).applyMatrix4(camera.matrixWorldInverse).z;
 }
+function aplicarVooAlvo(dt) {
+  if (!vooAlvo) return false;
+  camAlvo.lerp(_alvoTmp.set(vooAlvo.x, vooAlvo.y, vooAlvo.z), suave(4.5, dt));
+  camDist = THREE.MathUtils.lerp(camDist, vooAlvo.dist, suave(4.0, dt));
+  camPitch = THREE.MathUtils.lerp(camPitch, vooAlvo.pitch, suave(4.0, dt));
+  if (vooAlvo.yaw !== undefined) {
+    const dYaw = Math.atan2(Math.sin(vooAlvo.yaw - camYaw), Math.cos(vooAlvo.yaw - camYaw));
+    camYaw += dYaw * suave(4.0, dt);
+  }
+  return true;
+}
+function posicionarCameraAtual() {
+  camera.position.set(
+    camAlvo.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+    camAlvo.y + Math.sin(camPitch) * camDist + (tela === 'mapa' ? 0.5 : 0.12),
+    camAlvo.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist
+  );
+  camera.lookAt(camAlvo);
+}
 function loop(agora) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (agora - ultimo) / 1000);
@@ -5102,13 +5130,7 @@ function loop(agora) {
       }
     } else if (vooAlvo) {
       velCamMapa.set(0, 0);
-      camAlvo.lerp(_alvoTmp.set(vooAlvo.x, vooAlvo.y, vooAlvo.z), suave(4.5, dt));
-      camDist = THREE.MathUtils.lerp(camDist, vooAlvo.dist, suave(4.0, dt));
-      camPitch = THREE.MathUtils.lerp(camPitch, vooAlvo.pitch, suave(4.0, dt));
-      if (vooAlvo.yaw !== undefined) {
-        const dYaw = Math.atan2(Math.sin(vooAlvo.yaw - camYaw), Math.cos(vooAlvo.yaw - camYaw));
-        camYaw += dYaw * suave(4.0, dt);
-      }
+      aplicarVooAlvo(dt);
     }
     // Foco (miniatura): nítido onde a câmera olha, desfoca bem de leve o longe e o muito perto
     // (só com a câmera afastada; de perto fica tudo nítido pra ler as placas)
@@ -5414,10 +5436,12 @@ function loop(agora) {
     vfxDungeon.ambiente({ x: 0, z: 0 }, dt, 'dungeon', 9);
     vfxDungeon.atualizar(dt);
 
-    const hx = heroiDungeonObj ? heroiDungeonObj.root.position.x : 0;
-    const hz = heroiDungeonObj ? heroiDungeonObj.root.position.z : 3.2;
-    const dungeonAlvoY = window.innerWidth <= 720 ? 1.55 : 1.85;
-    camAlvo.lerp(_alvoTmp.set(hx * 0.35, dungeonAlvoY, (hz + arenaDungeon.centroBoss.z) * 0.45), suave(5.0, dt));
+    if (!cineCamTrava && !aplicarVooAlvo(dt)) {
+      const hx = heroiDungeonObj ? heroiDungeonObj.root.position.x : 0;
+      const hz = heroiDungeonObj ? heroiDungeonObj.root.position.z : 3.2;
+      const dungeonAlvoY = window.innerWidth <= 720 ? 1.55 : 1.85;
+      camAlvo.lerp(_alvoTmp.set(hx * 0.35, dungeonAlvoY, (hz + arenaDungeon.centroBoss.z) * 0.45), suave(5.0, dt));
+    }
 
     pipeline.setBloom(0.95);
     pipeline.setSaturacao(1.05);
@@ -5459,7 +5483,9 @@ function loop(agora) {
       petExtraObj.atualizar(dt, t);
     }
 
-    camAlvo.lerp(_alvoTmp.set(ativoObj.root.position.x + offsetX, 1.08 + offsetY, ativoObj.root.position.z), suave(7.5, dt));
+    if (!cineCamTrava && !aplicarVooAlvo(dt)) {
+      camAlvo.lerp(_alvoTmp.set(ativoObj.root.position.x + offsetX, 1.08 + offsetY, ativoObj.root.position.z), suave(7.5, dt));
+    }
     ativoObj.atualizar(dt, andando);
     if (escritorioPrefeito.grupo.visible) escritorioPrefeito.atualizar(t);
     else quarto.atualizar(t);
@@ -5477,12 +5503,7 @@ function loop(agora) {
 
   atualizarCinematica(dt);
 
-  camera.position.set(
-    camAlvo.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
-    camAlvo.y + Math.sin(camPitch) * camDist + (tela === 'mapa' ? 0.5 : 0.12),
-    camAlvo.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist
-  );
-  camera.lookAt(camAlvo);
+  posicionarCameraAtual();
 
   // Shake: deslocamento + leve rotação, proporcional a trauma²
   trauma = Math.max(0, trauma - dt * 1.3);
@@ -5531,5 +5552,230 @@ window.REINOS_DUNGEON = {
   renascer: renascerBossDungeon,
   getEstado: () => ({ ...combateDungeon, cooldowns: { ...combateDungeon.cooldowns } }),
 };
+
+if (MODO_HD) {
+  pipeline.setCRT(0, 0, 0);
+  pipeline.setAberracaoBase(0);
+
+  if (!document.getElementById('cine-v2-hud-style')) {
+    const st = document.createElement('style');
+    st.id = 'cine-v2-hud-style';
+    st.textContent = `
+      body.cine-hud-oculta .hud-topo,
+      body.cine-hud-oculta .hud-baixo,
+      body.cine-hud-oculta #chat-wrap,
+      body.cine-hud-oculta #pilula-rotina,
+      body.cine-hud-oculta #hud-pilulas,
+      body.cine-hud-oculta #btn-olho-limpo,
+      body.cine-hud-oculta #rotulos-3d,
+      body.cine-hud-oculta #dungeon-hud-topo,
+      body.cine-hud-oculta #barra-dungeon,
+      body.cine-hud-oculta #banner-tutorial,
+      body.cine-hud-oculta #toast-evolucao,
+      body.cine-hud-oculta #toast-eco,
+      body.cine-hud-oculta #dica-controle,
+      body.cine-hud-oculta #painel-lateral,
+      body.cine-hud-oculta #dialogo-prefeito,
+      body.cine-hud-oculta #card-lote,
+      body.cine-hud-oculta #card-obra,
+      body.cine-hud-oculta #card-guerra,
+      body.cine-hud-oculta #gaveta-demo,
+      body.cine-hud-oculta #painel-missoes,
+      body.cine-hud-oculta #modal-pvp,
+      body.cine-hud-oculta #dungeon-vitoria,
+      body.cine-hud-oculta #modal-entrada {
+        display: none !important;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  const BOSS_POR_ID = { lich: 1, aranha: 2, aurelion: 3, malakor: 4 };
+
+  window.__CINE_V2 = {
+    setHudVisivel(ativo) {
+      cineHudOculta = !ativo;
+      document.body.classList.toggle('cine-hud-oculta', cineHudOculta);
+      atualizarRotulosHTML();
+    },
+
+    setCam(x, y, z, dist, pitch, yaw, imediato = true) {
+      setSeguirBoneco(false);
+      const nx = Number.isFinite(Number(x)) ? Number(x) : camAlvo.x;
+      const ny = Number.isFinite(Number(y)) ? Number(y) : camAlvo.y;
+      const nz = Number.isFinite(Number(z)) ? Number(z) : camAlvo.z;
+      const ndist = Number.isFinite(Number(dist)) ? Number(dist) : camDist;
+      const npitch = Number.isFinite(Number(pitch)) ? Number(pitch) : camPitch;
+      const nyaw = Number.isFinite(Number(yaw)) ? Number(yaw) : camYaw;
+      if (imediato) {
+        vooAlvo = null;
+        cineCamTrava = tela !== 'mapa';
+        camAlvo.set(nx, ny, nz);
+        camDist = ndist;
+        camPitch = npitch;
+        camYaw = nyaw;
+        if (tela === 'mapa') {
+          const nearDesejado = Math.max(0.25, Math.min(30, camDist * 0.018));
+          if (Math.abs(camera.near - nearDesejado) / camera.near > 0.12) {
+            camera.near = nearDesejado;
+            camera.updateProjectionMatrix();
+          }
+        }
+        pipeline.cortarBlur();
+        posicionarCameraAtual();
+        camera.updateMatrixWorld();
+      } else {
+        cineCamTrava = false;
+        vooAlvo = { x: nx, y: ny, z: nz, dist: ndist, pitch: npitch, yaw: nyaw };
+      }
+    },
+
+    abrirEscritorioPrefeito() {
+      painelAberto = false;
+      painelLateral?.classList.remove('aberto');
+      skinPreviewTemp = 'prefeito';
+      abrirOverlayMapa(null);
+      if (tela !== 'quarto') abrirTela('quarto');
+      else {
+        sincronizarBotoesAvatar();
+        atualizarAvatar3D();
+      }
+      painelAberto = false;
+      painelLateral?.classList.remove('aberto');
+      if (skinEspecialObj) {
+        skinEspecialObj.root.position.set(0, 0, 0.25);
+        skinEspecialObj.root.rotation.y = 0;
+      }
+      window.__CINE_V2.setPrefeitoFalando(true);
+      window.__CINE_V2.setCam(0, 1.36, 0.25, 2.15, 0.06, 0.0, true);
+    },
+
+    setPrefeitoFalando(ativo) {
+      const on = !!ativo;
+      mapa.setPrefeitoFalando(on);
+      if (skinEspecialObj && skinEspecialObj.setFalando) skinEspecialObj.setFalando(on);
+    },
+
+    simularNivel(qtdPorLado) {
+      const res = mapa.simularPorLado
+        ? mapa.simularPorLado(qtdPorLado)
+        : mapa.simularPopulacao((Number(qtdPorLado) || 0) * 2);
+      atualizarPlacarTopo();
+      atualizarHudGeral();
+      return res;
+    },
+
+    setPeriodo(p) {
+      const periodo = (p === 'tarde' || p === 'noite') ? p : 'manha';
+      mapa.setFaseRotina(periodo, cena, true);
+      ultimaFaseRotina = mapa.estado.faseRotina;
+      sincronizarBotoesDemoFase();
+      atualizarHudGeral();
+    },
+
+    dispararGuerra() {
+      mapa.iniciarGuerra(() => {
+        atualizarHudGeral();
+        sincronizarMusicaContexto();
+      });
+      sincronizarMusicaContexto();
+    },
+
+    abrirDungeonBoss(bossId, onda = 3) {
+      const n = Number(bossId);
+      const andar = BOSS_POR_ID[String(bossId || '').toLowerCase()] || (n >= 1 && n <= 4 ? n : 1);
+      const ondaAlvo = Math.max(1, Math.min(3, Math.trunc(Number(onda) || 3)));
+      combateDungeon.andar = andar;
+      if (tela !== 'dungeon') {
+        abrirTela('dungeon');
+      } else {
+        renascerBossDungeon();
+      }
+      if (combateDungeon.ondaAtual !== ondaAlvo) {
+        spawnarOndaDungeon(ondaAlvo);
+      }
+      atualizarHudDungeon();
+    },
+
+    usarSkill(idx) {
+      usarSkillSlot(idx);
+    },
+
+    voltarMapa() {
+      abrirTela('mapa');
+    },
+
+    abrirCustomizacao(opts = {}) {
+      painelAberto = false;
+      painelLateral?.classList.remove('aberto');
+      skinPreviewTemp = null;
+      abrirOverlayMapa(null);
+      if (opts && typeof opts === 'object') {
+        if (opts.classe === 'guerreiro' || opts.classe === 'mago') {
+          morador.estado.classe = opts.classe;
+          morador.salvar();
+        }
+        const avPatch = {};
+        if (opts.skin !== undefined) avPatch.skin = String(opts.skin);
+        if (opts.pet !== undefined) avPatch.pet = String(opts.pet);
+        if (opts.cabelo !== undefined) {
+          if (typeof opts.cabelo === 'number') avPatch.cabeloCor = opts.cabelo;
+          else avPatch.cabeloEstilo = String(opts.cabelo);
+        }
+        if (opts.cabeloEstilo !== undefined) avPatch.cabeloEstilo = String(opts.cabeloEstilo);
+        if (opts.cabeloCor !== undefined) avPatch.cabeloCor = Number(opts.cabeloCor);
+        if (Object.keys(avPatch).length > 0) morador.setAvatar(avPatch);
+        if (opts.nivel !== undefined && Number.isFinite(Number(opts.nivel))) {
+          nivelPreview = Math.max(1, Math.trunc(Number(opts.nivel)));
+        }
+      }
+      if (tela !== 'quarto') abrirTela('quarto');
+      else {
+        sincronizarBotoesAvatar();
+        atualizarAvatar3D();
+      }
+      painelAberto = false;
+      painelLateral?.classList.remove('aberto');
+      window.__CINE_V2.setHudVisivel(false);
+      const ativoQ = skinEspecialObj || (morador.estado.classe === 'guerreiro' ? guerreiro : mago);
+      if (ativoQ?.root) {
+        ativoQ.root.position.set(0, 0, 0.25);
+        ativoQ.root.rotation.y = 0;
+      }
+      window.__CINE_V2.setCam(0, 1.12, 0.25, 2.75, 0.08, 0.0, true);
+    },
+
+    setNivelHeroi(nv) {
+      const n = Math.max(1, Math.trunc(Number(nv) || 1));
+      nivelPreview = n;
+      skinPreviewTemp = null;
+      atualizarAvatar3D();
+      const ativoQ = skinEspecialObj || (morador.estado.classe === 'guerreiro' ? guerreiro : mago);
+      const posQ = ativoQ?.root?.position || { x: 0, y: 0, z: 0.25 };
+      vfxQuarto.colunaNivel({ x: posQ.x, y: 0.15, z: posQ.z });
+      if (n >= 10) {
+        pipeline.flash(0xffd870, 0.5);
+        vfxQuarto.emitir(55, {
+          x: posQ.x,
+          y: 1.0,
+          z: posQ.z,
+          esfera: [0.8, 2.4],
+          vida: [0.6, 1.3],
+          tam: [0.08, 0.16],
+          tamFim: 0,
+          cor: 0xffe066,
+          corFim: 0xffffff,
+          intensidade: 3.0,
+          gravidade: -1.5,
+        });
+      }
+      return n;
+    },
+
+    ocultarBeaconCasa(ocultar) {
+      if (mapa.setBeaconJogadorOculto) mapa.setBeaconJogadorOculto(!!ocultar);
+    },
+  };
+}
 
 requestAnimationFrame(loop);

@@ -18,6 +18,8 @@
         "y": 0,
         "z": -9.47
       },
+      "pontosCla": 0,
+      "ouro": 0,
       "avatar": {
         "sexo": "M",
         "skin": "normal",
@@ -30,7 +32,177 @@
         "aura": "nenhuma",
         "pet": "nenhum"
       },
-      "atualizadoEm": 1796452338900
+      "atualizadoEm": 1796517399425
+    },
+    "@xan_eco": {
+      "arroba": "@xan_eco",
+      "faccao": "solaris",
+      "lote": 18,
+      "loteLocal": 18,
+      "nivel": 7,
+      "classe": "mago",
+      "casaNivel": 1,
+      "nivelCasa": 1,
+      "skin": "normal",
+      "pet": "nenhum",
+      "trabalho": "fazendeiro",
+      "faseRotina": "manha",
+      "pos": {
+        "x": -60,
+        "y": 0,
+        "z": -12.8
+      },
+      "pontosCla": 485,
+      "ouro": 381,
+      "avatar": {
+        "sexo": "M",
+        "skin": "normal",
+        "pele": 13804678,
+        "cabeloEstilo": "longo",
+        "barbaEstilo": "nenhuma",
+        "cabeloCor": 14210250,
+        "roupaCor": 10392188,
+        "capa": "nenhuma",
+        "aura": "nenhuma",
+        "pet": "nenhum"
+      },
+      "atualizadoEm": 1796518301806
+    },
+    "@xan_final": {
+      "arroba": "@xan_final",
+      "faccao": "umbra",
+      "lote": 3,
+      "loteLocal": 3,
+      "nivel": 5,
+      "classe": "guerreiro",
+      "casaNivel": 1,
+      "nivelCasa": 1,
+      "skin": "normal",
+      "pet": "nenhum",
+      "trabalho": "fazendeiro",
+      "faseRotina": "manha",
+      "pos": {
+        "x": 60,
+        "y": 0,
+        "z": -14.55
+      },
+      "pontosCla": 120,
+      "ouro": 445,
+      "avatar": {
+        "sexo": "M",
+        "skin": "normal",
+        "pele": 13804678,
+        "cabeloEstilo": "curto",
+        "barbaEstilo": "nenhuma",
+        "cabeloCor": 2957338,
+        "roupaCor": 10392188,
+        "capa": "nenhuma",
+        "aura": "nenhuma",
+        "pet": "nenhum"
+      },
+      "atualizadoEm": 1796519884133
+    },
+    "@yngxan": {
+      "arroba": "@yngxan",
+      "faccao": "solaris",
+      "lote": 2,
+      "loteLocal": 2,
+      "nivel": 1,
+      "classe": "mago",
+      "casaNivel": 1,
+      "nivelCasa": 1,
+      "skin": "normal",
+      "pet": "nenhum",
+      "trabalho": "fazendeiro",
+      "faseRotina": "manha",
+      "pos": {
+        "x": -60,
+        "y": 0,
+        "z": 9.8
+      },
+      "pontosCla": 0,
+      "ouro": 45,
+      "avatar": {
+        "sexo": "M",
+        "skin": "normal",
+        "pele": 13804678,
+        "cabeloEstilo": "longo",
+        "barbaEstilo": "nenhuma",
+        "cabeloCor": 14210250,
+        "roupaCor": 10392188,
+        "capa": "nenhuma",
+        "aura": "nenhuma",
+        "pet": "nenhum"
+      },
+      "atualizadoEm": 1796523847419
+    },
+    "@voce": {
+      "arroba": "@voce",
+      "faccao": "solaris",
+      "lote": 18,
+      "loteLocal": 18,
+      "nivel": 1,
+      "classe": "mago",
+      "casaNivel": 1,
+      "nivelCasa": 1,
+      "skin": "normal",
+      "pet": "nenhum",
+      "trabalho": "fazendeiro",
+      "faseRotina": "manha",
+      "pos": {
+        "x": -26.55,
+        "y": 0,
+        "z": -23.5
+      },
+      "pontosCla": 0,
+      "ouro": 45,
+      "avatar": {
+        "sexo": "M",
+        "skin": "normal",
+        "pele": 13804678,
+        "cabeloEstilo": "longo",
+        "barbaEstilo": "nenhuma",
+        "cabeloCor": 14210250,
+        "roupaCor": 10392188,
+        "capa": "nenhuma",
+        "aura": "nenhuma",
+        "pet": "nenhum"
+      },
+      "atualizadoEm": 1796579881729
+    },
+    "@xan_unica": {
+      "arroba": "@xan_unica",
+      "faccao": "umbra",
+      "lote": 1,
+      "loteLocal": 1,
+      "nivel": 1,
+      "classe": "guerreiro",
+      "casaNivel": 1,
+      "nivelCasa": 1,
+      "skin": "normal",
+      "pet": "nenhum",
+      "trabalho": "fazendeiro",
+      "faseRotina": "tarde",
+      "pos": {
+        "x": 26.67,
+        "y": 0,
+        "z": 8.82
+      },
+      "pontosCla": 0,
+      "ouro": 45,
+      "avatar": {
+        "sexo": "M",
+        "skin": "normal",
+        "pele": 13804678,
+        "cabeloEstilo": "curto",
+        "barbaEstilo": "nenhuma",
+        "cabeloCor": 2957338,
+        "roupaCor": 10392188,
+        "capa": "nenhuma",
+        "aura": "nenhuma",
+        "pet": "nenhum"
+      },
+      "atualizadoEm": 1796580431302
     }
   },
   "chats": {
@@ -111,5 +283,72 @@
       }
     ]
   },
-  "atualizadoEm": 1796452339512
+  "boss": {
+    "hp": 2200,
+    "hpMax": 2200,
+    "derrotas": 0,
+    "ultimoMatador": null,
+    "lich": {
+      "hp": 2200,
+      "hpMax": 2200,
+      "derrotas": 0,
+      "ultimoMatador": null
+    },
+    "aranha": {
+      "hp": 4800,
+      "hpMax": 4800,
+      "derrotas": 0,
+      "ultimoMatador": null
+    }
+  },
+  "obras": {
+    "solaris": 20,
+    "umbra": 15,
+    "meta": 100
+  },
+  "placar": {
+    "solaris": 360,
+    "umbra": 160
+  },
+  "guerra": {
+    "donoPrefeitura": "neutra",
+    "imposto": 10,
+    "revolta": 10,
+    "ultimaGuerra": null,
+    "topMvps": []
+  },
+  "demanda": {
+    "solaris": {
+      "estoques": {
+        "comida": 8,
+        "madeira": 8,
+        "minerio": 8,
+        "defesa": 8
+      },
+      "multiplicadores": {
+        "comida": 1.67,
+        "madeira": 1.67,
+        "minerio": 1.67,
+        "defesa": 1.67
+      },
+      "destaque": "🌾 Fome na cidade! Fazendeiro/Caçador +67%"
+    },
+    "umbra": {
+      "estoques": {
+        "comida": 8,
+        "madeira": 8,
+        "minerio": 8,
+        "defesa": 8
+      },
+      "multiplicadores": {
+        "comida": 1.67,
+        "madeira": 1.67,
+        "minerio": 1.67,
+        "defesa": 1.67
+      },
+      "destaque": "🌾 Fome na cidade! Fazendeiro/Caçador +67%"
+    },
+    "atualizadoEm": 1796580407738
+  },
+  "atualizadoEm": 1796580431916
 }
